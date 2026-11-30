@@ -862,22 +862,14 @@ function closeJianSheet() {
   const root = document.querySelector('.jian-sheet');
   if (root) root.hidden = true;
 }
+function removeJianTile() {
+  // 書房: the cream 箋匣 tile is no longer shown in the library data row.
+  // Keep the 對話 FAB and the 箋匣 sheet (opened from the FAB). Always drop a
+  // leftover tile after a mode switch or a library re-render.
+  document.querySelectorAll('.jian-tile').forEach(el => el.remove());
+}
 function placeJianTile() {
-  if (!R3.slips) return;
-  const row = document.querySelector('.datarow');
-  if (!row) return;
-  let tile = row.querySelector('.jian-tile');
-  if (!tile) {
-    tile = document.createElement('button');
-    tile.type = 'button';
-    tile.className = 'jian-tile';
-    tile.setAttribute('aria-label', '箋匣');
-    tile.innerHTML = JIAN_ICON;
-    const btns = row.querySelector('.dr-btns');
-    if (btns) row.insertBefore(tile, btns);
-    else row.appendChild(tile);
-    tile.addEventListener('click', ev => { ev.preventDefault(); openJianSheet(); });
-  }
+  removeJianTile();
 }
 async function renderJianBox() {
   if (!R3.slips) return;
@@ -959,7 +951,7 @@ function onDlgOpen() {
 
 function onRoute() {
   const hash = location.hash || '';
-  if (hash === '#/library' || hash === '' || hash === '#/') renderJianBox();
+  if (hash === '#/library' || hash === '' || hash === '#/') { removeJianTile(); renderJianBox(); }
   const stage = document.querySelector('#dlgStage');
   const dlgOn = stage && getComputedStyle(stage).display !== 'none';
   if (dlgOn) onDlgOpen();
