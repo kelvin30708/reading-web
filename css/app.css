@@ -5,6 +5,8 @@
 @font-face{font-family:"Noto Serif TC Sutra";src:url(../vendor/fonts/NotoSerifTC-400-sutra-subset.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Noto Serif TC Sutra";src:url(../vendor/fonts/NotoSerifTC-600-sutra-subset.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
 @font-face{font-family:"Noto Serif Tibetan";src:url(../vendor/fonts/NotoSerifTibetan-subset.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Kaisei Decol";src:url(../vendor/fonts/KaiseiDecol-400-library-subset.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Kaisei Decol";src:url(../vendor/fonts/KaiseiDecol-500-library-subset.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
 :root{--top:60px;
   /* paper & ink */
   --bg:#F7F4EE;        /* washi */
@@ -86,7 +88,7 @@ button{font:inherit;color:inherit}
   background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:saturate(1.1) blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);font-weight:500;letter-spacing:.01em;min-height:var(--tap)}
 /* hanko-style seal */
-.logo{display:grid;place-items:center;width:30px;height:30px;border-radius:4px;background:var(--shu);color:#FBF6EE;font-family:var(--font-zh);font-size:var(--fs-md);font-weight:600;line-height:1}
+.logo{display:grid;place-items:center;width:30px;height:30px;border-radius:4px;background:var(--shu);color:#FBF6EE;font-family:"Kaisei Decol",var(--font-zh);font-size:var(--fs-md);font-weight:500;line-height:1;font-synthesis:none}
 [data-theme=dark] .logo{color:#15171C}
 .brand-text{font-size:var(--fs-base)}
 .brand small{color:var(--muted);font-weight:400;margin-left:6px;font-family:var(--font-zh);letter-spacing:.12em;font-size:var(--fs-xs)}
@@ -123,6 +125,7 @@ main{outline:none}
 .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 96px}
 .hero{margin-bottom:40px}
 .hero h1{font-family:var(--font-zh);font-weight:400;font-size:clamp(1.8667rem,4vw,2.6667rem);letter-spacing:.04em;line-height:1.3;margin:0 0 14px}
+.hero h1 span[lang="zh-Hant"]{font-family:"Kaisei Decol",var(--font-zh);font-weight:400;white-space:nowrap;font-synthesis:none}
 .hero p{color:var(--muted);margin:0;max-width:58ch;line-height:1.85;font-size:var(--fs-base)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}
 .card{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-lg);padding:26px 24px 20px;display:flex;flex-direction:column;gap:10px;min-height:210px;

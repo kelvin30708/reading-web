@@ -2,7 +2,7 @@
 // writes itself character by character in brush script on a near-black screen, holds, then dissolves like ink.
 // Speakers are told apart by ink colour only — there is no vermilion name-seal, so the screen stays quiet.
 // The sutra's own speaker leads (佛告須菩提、須菩提白佛言、佛告具壽善現曰, 善現答言, and so on) are their own narration-colour pages, styled like 如是我聞, and sit immediately before the speech page. Punctuation is still not drawn. Classic four-phrase 偈 stay one page, one line per phrase, without the lead.
-// A vocative 須菩提 / 善現 in a 世尊 speech is its own page, in the speaker's colour, before the rest of the speech. Short replies (不也世尊, 如是世尊, 甚多世尊, and similar) are their own page. The formula questions 於意云何 / 於汝意云何 and 何以故 / 所以者何 are each their own page, in the speaker's colour, then the rest of the speech follows. Long passages stay at the largest size step and split across pages at phrase breaks; the type shrinks only when a single phrase cannot fit.
+// A vocative (須菩提！ / 善現！ in a 世尊 speech, 世尊！ in 須菩提's, and every name in dlgConfig(id).vocatives) is its own page, in the speaker's colour, before the rest of the speech (rw-v26: all speakers, a ≤2 glyph lead-in such as 復次 rides on that page). Passage boundaries in RW_DIALOGUE that are not phrase ends (a PDF page cut such as 如是之｜經, or a cut after 、) are rejoined by joinCuts() first. Short replies (不也世尊, 如是世尊, 甚多世尊, and similar) are their own page. The formula questions 於意云何 / 於汝意云何 and 何以故 / 所以者何 are each their own page, in the speaker's colour, then the rest of the speech follows. Long passages stay at the largest size step and split across pages at phrase breaks; the type shrinks only when a single phrase cannot fit.
 // Passages come from window.RW_DIALOGUE[id] = [speaker, text, reading-block index].
 // t = title card; n = narration; b = 世尊; s = Subhūti / 善現;
 // m = 曼殊室利; a = 阿難; j = 救脫; y = 十二藥叉大將; i = intro.
@@ -33,61 +33,217 @@ const LEAD_RE = /^((?:說是語已[，、]?|作是語已[，、]?)?(?:爾時[，
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Short Subhūti (or similar) replies: 不也，世尊！ / 如是！世尊！如是！善逝！ / 甚多，世尊！ …
 const REPLY_HEAD = /^(?:(?:不也|不爾|否也|不然|如是|甚多|唯然|希有)[，、！!]?\s*)+(?:世尊|善逝)[！!。]?(?:(?:不也|不爾|否也|不然|如是|甚多|唯然|希有)[，、！!]?\s*(?:世尊|善逝)[！!。]?)*/;
-const VOC_TOKEN = /(?:須菩提|善現)[！!]/g;
-const FORMULA_TOKEN = /(?:於汝意云何|於意云何|所以者何|何以故)[？?]?/g;
+// ---------- per-text pagination config (data-driven; a new sutra adds an entry here or ships window.RW_DLG_CONFIG[id]) ----------
+// vocativePages: an address (須菩提！ / 世尊！ …) opening a sentence gets its own page. Kelvin 2026-11-30: 金剛經 only for now.
+// vocatives: the names that count as an address. Default: every speaker name in SPK_BY[id] + 世尊.
+// formulas: fixed questions that get their own page (於意云何 …). replies: the short-reply head (不也世尊 …) for non-世尊 speakers.
+// joinCuts: rejoin a passage that the source cut mid-phrase (PDF page break, or after 、). Default on.
+// terms: extra protected terms for this text (names, fixed terms) — a line/column/page is never broken inside one.
+const DLG_CONFIG = {
+  'diamond-zh': { vocativePages: true, terms: ['長老須菩提', '慧命須菩提', '祇樹給孤獨園', '舍衛大城', '舍衛國', '然燈佛', '歌利王', '須陀洹', '斯陀含', '阿那含', '阿蘭那行', '無諍三昧', '金剛般若波羅蜜', '千二百五十人'] },
+  'diamond-xz': { vocativePages: true, terms: ['具壽善現', '室羅筏', '誓多林', '給孤獨園', '預流', '一來', '不還', '無諍住', '然燈如來', '羯利王', '能斷金剛', '鄔波尼殺曇', '俱胝那庾多', '那庾多', '摩納婆', '補特伽羅'] },
+  'medicine-zh': { terms: ['藥師琉璃光如來', '琉璃光', '曼殊室利', '救脫菩薩', '日光遍照', '月光遍照', '琰魔法王', '琰魔王', '剎帝利', '灌頂王', '十二藥叉大將', '藥叉大將', '苾芻尼', '苾芻', '鄔波索迦', '鄔波斯迦', '揭路荼', '緊捺洛', '莫呼洛伽', '阿素洛', '健達縛', '三摩地'] },
+  'qixin-zh': { terms: ['阿梨耶識', '如來藏', '真如', '摩訶衍', '修多羅', '奢摩他', '毘鉢舍那', '阿羅漢', '辟支佛', '娑婆世界', '兜率天', '一行三昧', '真如三昧'] }
+};
+// Common Buddhist names and fixed terms, for every text (per-text lists above extend it).
+const BASE_TERMS = ['阿耨多羅三藐三菩提', '三藐三菩提', '無上正等菩提', '正等菩提', '三千大千世界', '大千世界', '恒河沙數', '恒河沙', '恒河',
+  '須菩提', '善現', '舍利弗', '曼殊室利', '阿難', '迦葉', '釋迦牟尼', '世尊', '善逝', '如來', '正等覺', '佛陀', '菩薩摩訶薩', '摩訶薩', '菩薩', '菩提',
+  '補特伽羅', '阿羅漢', '須彌山王', '須彌山', '須陀洹', '斯陀含', '阿那含', '般若波羅蜜多', '般若波羅蜜', '波羅蜜多', '波羅蜜', '般若',
+  '善男子', '善女人', '比丘尼', '比丘', '優婆塞', '優婆夷', '眾生', '有情', '壽者', '命者', '士夫', '意生', '作者', '受者',
+  '我相', '人相', '眾生相', '壽者相', '我見', '人見', '眾生見', '壽者見', '法相', '非法相', '實相', '福德', '功德', '布施', '七寶', '四句偈', '三十二相', '八十種好',
+  '佛土', '莊嚴', '涅槃', '無餘涅槃', '阿僧祇劫', '阿僧祇', '那由他', '百千萬億', '俱胝', '天人', '阿修羅', '乾闥婆', '緊那羅', '摩睺羅伽', '夜叉', '藥叉',
+  '聲聞', '獨覺', '緣覺', '大乘', '小乘', '一切智', '三昧', '陀羅尼', '解脫', '忍辱', '精進', '禪定', '智慧', '法身', '報身', '化身', '微塵', '世界', '法門', '經典',
+  '受持', '讀誦', '書寫', '供養', '恭敬', '禮拜', '圍遶', '塔廟', '讚歎', '婆羅門', '琉璃', '如是', '一切法', '一切', '所以', '何以故', '於意云何', '是故', '云何',
+  '三藏', '法師', '鳩摩羅什', '玄奘', '真諦', '馬鳴', '天竺', '姚秦', '奉詔', '菩薩造'];
+const NUM_RUN = /[一二三四五六七八九十百千萬億兩]{2,}/g; // 千二百五十, 三十二, 四十九 … stay whole
+const FN_BEFORE = '於在而則即以若及與或亦皆當應乃復又尚況猶如所', FN_AFTER = '者故已時等中言曰也矣乎耶哉';
+const esc_re = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function dlgConfig(id) {
+  const user = (typeof window !== 'undefined' && window.RW_DLG_CONFIG?.[id]) || {};
+  const own = DLG_CONFIG[id] || {};
+  const names = Object.values(SPK_BY[id] || {}).map(x => x.name);
+  const vocativePages = (user.vocativePages ?? own.vocativePages) === true;
+  const vocatives = user.vocatives || own.vocatives || [...new Set([...names, '世尊'])];
+  const formulas = user.formulas || own.formulas || DEFAULT_FORMULAS;
+  const terms = [...new Set([...BASE_TERMS, ...names, ...(own.terms || []), ...(user.terms || [])])].sort((a, b) => b.length - a.length);
+  return {
+    vocativePages, vocatives, formulas, terms,
+    joinCuts: (user.joinCuts ?? own.joinCuts) !== false,
+    VOC: vocativePages ? new RegExp(`(?:${[...vocatives].sort((a, b) => b.length - a.length).map(esc_re).join('|')})[！!]`, 'g') : null,
+    FORMULA_TOKEN: new RegExp(`(?:${[...formulas].sort((a, b) => b.length - a.length).map(esc_re).join('|')})[？?]?`, 'g')
+  };
+}
+const DEFAULT_FORMULAS = ['於汝意云何', '於意云何', '所以者何', '何以故'];
+// ---------- smart breaking (Kelvin 2026-11-30: keep the large size; break a phrase that cannot fit at a sensible point) ----------
+// inside[p] is true when a cut before glyph p would fall inside a protected term (or a run of numerals).
+export function termInside(glyphs, terms) {
+  const s = glyphs.join(''), n = glyphs.length, inside = new Array(n + 1).fill(false);
+  const mark = (a, len) => { for (let p = a + 1; p < a + len; p++) inside[p] = true; };
+  for (const t of terms) { if (t.length < 2) continue; let at = s.indexOf(t); while (at >= 0) { mark(at, t.length); at = s.indexOf(t, at + 1); } }
+  NUM_RUN.lastIndex = 0; let m; while ((m = NUM_RUN.exec(s))) mark(m.index, m[0].length);
+  return inside;
+}
+// cost of a cut before glyph p (lower is better; Infinity = never). phrase[p-1]: a phrase boundary after glyph p-1, item[p-1]: a 、 item boundary.
+export function cutCosts(glyphs, { phrase = [], item = [], terms = [], bigram = null } = {}) {
+  const n = glyphs.length, inside = termInside(glyphs, terms), cost = new Array(n + 1).fill(0);
+  const starts = new Set(), ends = new Set(), s = glyphs.join('');
+  for (const t of terms) { if (t.length < 2) continue; let at = s.indexOf(t); while (at >= 0) { starts.add(at); ends.add(at + t.length); at = s.indexOf(t, at + 1); } }
+  const inList = item.some(Boolean);
+  for (let p = 1; p < n; p++) {
+    if (inside[p] && !phrase[p - 1] && !item[p - 1]) { cost[p] = Infinity; continue; }
+    let c = 3;
+    if (inList && !phrase[p - 1] && !item[p - 1]) c += 3; // inside a 、-list, cut between items, not inside one
+    if (phrase[p - 1]) c -= 10;
+    else if (item[p - 1]) c -= 7;
+    if (FN_BEFORE.includes(glyphs[p])) c -= 2;
+    if (FN_AFTER.includes(glyphs[p - 1])) c -= 2;
+    // never leave a preposition hanging at a piece end (須菩提在｜大眾中), or start a piece with a particle (…｜者)
+    if (!phrase[p - 1] && !item[p - 1] && FN_BEFORE.includes(glyphs[p - 1])) c += 3;
+    if (!phrase[p - 1] && !item[p - 1] && FN_AFTER.includes(glyphs[p])) c += 3;
+    const edge = starts.has(p) || ends.has(p);
+    if (edge) c -= 1.5;
+    // corpus cohesion of the two glyphs either side (a frequent pair is likely one word) — not at a known term edge
+    // normalised: count(ab) / min(count(a·), count(·b)), so a glyph that follows everything (須菩提｜在) is not glued to its neighbour
+    if (bigram && !edge) {
+      const a = glyphs[p - 1], b = glyphs[p], n2 = bigram.get(a + b) || 0;
+      if (bigram.L && n2 >= 2) c += Math.min(4, 6 * n2 / Math.max(1, Math.min(bigram.L.get(a) || 1, bigram.R.get(b) || 1)));
+      else if (!bigram.L) c += Math.min(4, Math.log2(1 + n2) * 0.7);
+    }
+    cost[p] = c;
+  }
+  return cost;
+}
+// split n glyphs into pieces of ≥3 glyphs that each fit (fits(a, b)), fewest pieces, then lowest cut cost + balance.
+export function smartPieces(n, cost, fits, minLen = 3) {
+  if (n < 2 * minLen) return null;
+  const maxParts = Math.floor(n / minLen);
+  let found = null, mFirst = 0;
+  for (let m = 2; m <= maxParts; m++) {
+    if (mFirst && m > mFirst + 1) break; // one extra piece is allowed when it buys clearly better cut points
+
+    const target = n / m, best = Array.from({ length: m + 1 }, () => new Map());
+    best[0].set(0, { c: 0, prev: -1 });
+    for (let q = 1; q <= m; q++) {
+      for (const [a, from] of best[q - 1]) {
+        for (let b = a + minLen; b <= n; b++) {
+          if (b < n && cost[b] === Infinity) continue;
+          if (q === m && b !== n) continue;
+          if (n - b > 0 && n - b < minLen) continue;
+          if (!fits(a, b)) break;
+          const cc = from.c + (b < n ? cost[b] : 0) + 0.6 * Math.abs((b - a) - target);
+          const cur = best[q].get(b);
+          if (!cur || cc < cur.c) best[q].set(b, { c: cc, prev: a });
+        }
+      }
+    }
+    const end = best[m].get(n);
+    if (end) {
+      const cuts = []; let b = n, q = m;
+      while (q > 0) { const e = best[q].get(b); cuts.unshift([e.prev, b]); b = e.prev; q--; }
+      const total = end.c + 4 * m;
+      if (!found || total < found.total) found = { cuts, total };
+      if (!mFirst) mFirst = m;
+    }
+  }
+  return found ? found.cuts : null;
+}
 const displayGlyphs = s => {
   let n = 0;
   for (const c of s) if (!DROP.test(c) && !ENUM.test(c) && !MINOR.test(c) && !MAJOR.test(c) && c !== '\n') n++;
   return n;
 };
-const splitVocatives = text => {
+// Split text before/after each token that is not mid-word: at the start, or right after punctuation / a quote (`before`).
+// A short lead-in (≤2 glyphs — 復次，須菩提！ / 唯然。世尊！) rides on the token's page, so it never becomes a 1–2 glyph stub page.
+const TOKEN_BEFORE = /[。！？!?．\n、，,､』」「『]/;
+const splitAt = (text, re, before) => {
   const segs = [];
   let last = 0;
-  VOC_TOKEN.lastIndex = 0;
+  re.lastIndex = 0;
   let m;
-  while ((m = VOC_TOKEN.exec(text))) {
+  while ((m = re.exec(text))) {
     const at = m.index, prev = at > 0 ? text[at - 1] : '';
-    // vocative: at start, or after punctuation / close-quote — not mid-word (長老須菩提)
-    if (at > 0 && !/[。！？!?．\n、，』」]/.test(prev)) continue;
-    if (at > last && displayGlyphs(text.slice(last, at))) segs.push(text.slice(last, at));
-    segs.push(m[0]);
-    last = at + m[0].length;
+    if (at > 0 && !before.test(prev)) continue;
+    const lead = displayGlyphs(text.slice(last, at));
+    const s0 = lead <= 2 ? last : at;
+    if (s0 === at && lead) segs.push(text.slice(last, at));
+    segs.push(text.slice(s0, m.index + m[0].length));
+    last = m.index + m[0].length;
   }
   if (last < text.length && displayGlyphs(text.slice(last))) segs.push(text.slice(last));
   return segs.length ? segs : [text];
 };
-const splitContent = (k, text) => {
-  let parts = [text];
-  if (k !== 't' && k !== 'n' && k !== 'i' && k !== 'b') {
-    parts = parts.flatMap(p => {
-      const m = p.match(REPLY_HEAD);
-      if (!m) return [p];
-      const rest = p.slice(m[0].length);
-      return displayGlyphs(rest) ? [m[0], rest] : [p];
-    });
-  }
-  if (k === 'b') parts = parts.flatMap(splitVocatives);
-  if (k !== 't' && k !== 'n' && k !== 'i') parts = parts.flatMap(splitFormulas);
-  return parts;
+const splitVocatives = (text, cfg) => cfg.VOC ? splitAt(text, cfg.VOC, TOKEN_BEFORE) : [text];
+const splitFormulas = (text, cfg) => splitAt(text, cfg.FORMULA_TOKEN, TOKEN_BEFORE);
+const EXCL_PIECE = /^[^。？?！!，,；;：:、\n「」『』]{1,7}[！!]\s*/;
+// leading run of short exclamations that names the addressee: 此地微塵甚多！世尊！甚多！善逝！ (a trailing lone vocative starts the next page)
+const exclHead = (text, cfg) => {
+  const pieces = []; let rest = text, m;
+  while ((m = rest.match(EXCL_PIECE))) { pieces.push(m[0]); rest = rest.slice(m[0].length); }
+  const isVoc = p => cfg.vocatives.includes(p.replace(/[！!\s]/g, ''));
+  while (pieces.length && rest && isVoc(pieces[pieces.length - 1])) { rest = pieces.pop() + rest; }
+  if (pieces.length < 3 || !pieces.some(isVoc) || isVoc(pieces[0])) return '';
+  const h = pieces.join('');
+  return displayGlyphs(h) <= 16 ? h : '';
 };
-const splitFormulas = text => {
-  const segs = [];
-  let last = 0;
-  FORMULA_TOKEN.lastIndex = 0;
-  let m;
-  while ((m = FORMULA_TOKEN.exec(text))) {
-    const at = m.index, prev = at > 0 ? text[at - 1] : '';
-    if (at > 0 && !/[。！？!?．\n、，』」]/.test(prev)) continue;
-    if (at > last && displayGlyphs(text.slice(last, at))) segs.push(text.slice(last, at));
-    segs.push(m[0]);
-    last = at + m[0].length;
+const SPEECH = k => k !== 't' && k !== 'n' && k !== 'i';
+const ENUM_END = /[、､]\s*$/;
+const PHRASE_END = /[，；：,;:、､。！？!?．\n「」『』“”‘’（）()]\s*$/;
+const splitContent = (k, text, cfg) => {
+  if (!SPEECH(k)) return [text];
+  // parts: [text, fixed] — a short reply head (不也世尊 / 甚多善逝 …) is one page and is not split further
+  let parts = [[text, false]];
+  if (k !== 'b') {
+    const m = text.match(REPLY_HEAD);
+    if (m) parts = displayGlyphs(text.slice(m[0].length)) ? [[m[0], true], [text.slice(m[0].length), false]] : [[text, true]];
+    // an all-exclamation reply that names the addressee (此地微塵甚多！世尊！甚多！善逝！) is one short page, not split around the name
+    else if (cfg.vocativePages) {
+      const h = exclHead(text, cfg);
+      if (h) parts = displayGlyphs(text.slice(h.length)) ? [[h, true], [text.slice(h.length), false]] : [[text, true]];
+    }
   }
-  if (last < text.length && displayGlyphs(text.slice(last))) segs.push(text.slice(last));
-  return segs.length ? segs : [text];
+  parts = parts.flatMap(([p, f]) => f ? [[p, f]] : splitVocatives(p, cfg).map(x => [x, false]));
+  parts = parts.flatMap(([p, f]) => f ? [[p, f]] : splitFormulas(p, cfg).map(x => [x, false]));
+  return parts.map(x => x[0]);
 };
-export function expandDialogue(src) {
+// A RW_DIALOGUE passage boundary used to be a hard page break. Two kinds of boundary are not phrase ends and are rejoined
+// (display only; the source is unchanged), then pagesForTurn() re-splits at real phrase breaks:
+//  (a) a passage that ends on 、 (the middle of a list such as 受持、｜讀誦此經);
+//  (b) the reading text (RW_TEXTS) is split into blocks at the source PDF's page breaks and RW_DIALOGUE inherits them,
+//      e.g. 「…未曾得聞如是之」 + 「經。世尊！…」: a block that ends with no punctuation at all, inside one speaker's speech.
+export function joinCuts(src, id) {
+  const blocks = (typeof window !== 'undefined' && window.RW_TEXTS?.[id]) || [];
   const out = [];
-  for (const [k, text, block] of src) for (const part of splitContent(k, text)) out.push([k, part, block]);
+  for (let i = 0; i < src.length; i++) {
+    const t = src[i], prev = out[out.length - 1];
+    const lastB = prev && (prev[3] ? prev[3][prev[3].length - 1][1] : prev[2]);
+    const blk = prev && blocks[lastB];
+    const blkText = blk ? String(blk[1] ?? '').trimEnd() : '';
+    const same = prev && prev[0] === t[0] && t[0] !== 't' && t[0] !== 'i';
+    // (a) the passage was cut after an enumeration mark 、 — a list is one phrase, so it continues
+    const listCut = same && ENUM_END.test(prev[1]);
+    // (b) a speech passage ends where the reading block (a PDF page) ends with no punctuation at all
+    const pageCut = same && SPEECH(t[0]) && lastB !== t[2] && blk && blk[0] === 'p'
+      && !PHRASE_END.test(blkText) && !PHRASE_END.test(prev[1]) && blkText.endsWith(prev[1].trimEnd().slice(-6));
+    const cut = listCut || pageCut;
+    if (cut) { prev[3] = (prev[3] || []).concat([[prev[1].length, t[2]]]); prev[1] += t[1]; }
+    else out.push(t.slice(0, 3));
+  }
+  return out;
+}
+export function expandDialogue(src, id) {
+  const cfg = dlgConfig(id);
+  const out = [];
+  for (const t of (id && cfg.joinCuts ? joinCuts(src, id) : src)) {
+    const [k, text, block] = t, cuts = t[3] || [];
+    let at = 0;
+    for (const part of splitContent(k, text, cfg)) {
+      const p0 = text.indexOf(part, at); if (p0 >= 0) at = p0;
+      let b = block;
+      for (const [off, b2] of cuts) if (at >= off) b = b2;
+      out.push([k, part, b]);
+      at += part.length;
+    }
+  }
   return out;
 };
 const phraseUnits = text => {
@@ -118,7 +274,7 @@ const ico = {
 export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBar, fs }) {
   const srcDlg = window.RW_DIALOGUE?.[R.id];
   if (!srcDlg || !srcDlg.length) return;
-  const rawTurns = expandDialogue(srcDlg);
+  const rawTurns = expandDialogue(srcDlg, R.id);
   let turns = rawTurns, N = turns.length;
   const SPK = SPK_BY[R.id] || {};
   const introLines = INTRO[R.id] || ['', ''];
@@ -428,6 +584,22 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   // optical weight for heavy glyphs. Safari measure/centre and per-glyph font-size from v19 are kept.
   const GAP = 0.6, MIN_PHRASE = 2, LADDER = [1, 0.86, 0.73], INK_MEAN = 0.135;
   const hasSpeakers = rawTurns.some(x => 'bsmajy'.includes(x[0]));
+  // smart breaking: protected terms for this text + glyph bigram counts (a cheap word-cohesion signal from the text itself)
+  const CFG = dlgConfig(R.id);
+  const BIGRAM = (() => {
+    const m = new Map(), L = new Map(), Rt = new Map();
+    m.L = L; m.R = Rt;
+    for (const [, text] of rawTurns) {
+      let prev = '';
+      for (const c of text) {
+        const g = !(DROP.test(c) || ENUM.test(c) || MINOR.test(c) || MAJOR.test(c) || c === '\n');
+        if (!g) { prev = ''; continue; }
+        if (prev) { m.set(prev + c, (m.get(prev + c) || 0) + 1); L.set(prev, (L.get(prev) || 0) + 1); Rt.set(c, (Rt.get(c) || 0) + 1); }
+        prev = c;
+      }
+    }
+    return m;
+  })();
   const inkScale = (() => {
     const memo = new Map(); let cx = null;
     return ch => {
@@ -517,6 +689,11 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     const base = vert ? Math.min(56, 4 * Math.round(stageW * 0.031)) : Math.min(44, 4 * Math.round(stageW * 0.024));
     const nk = k === 'n' && hasSpeakers ? 0.75 : 1;
     let steps = LADDER.map(f => 2 * Math.round(base * f * nk / 2));
+    // Kelvin 2026-11-30: body text keeps the largest step; a phrase that cannot fit a column/row is broken at a sensible point
+    // (smartSplit) instead of shrinking. Only a protected term that cannot fit by itself may shrink. Titles keep the ladder.
+    const smart = !isTitle, top = steps[0];
+    let termOverflow = false;
+    el.dataset.s0 = String(top);
     const typoFloor = vert ? 22 : 18;
     const floor = maxS != null ? Math.min(typoFloor, maxS) : typoFloor;
     if (maxS != null) {
@@ -525,6 +702,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       steps = [...new Set(steps.filter(s => s <= maxS && s >= floor))].sort((a, b) => b - a);
       if (!steps.length) steps = [Math.max(floor, maxS)];
     }
+    let physCap = Infinity;
     const capOf = (S, tag) => {
       const sc = scaleOf(tag);
       return vert ? AH / (S * sc) : Math.min(AW / (S * sc), 16);
@@ -698,10 +876,57 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       const flat = parts.filter(p => p.length).map(p => p.reduce((a, it) => a.concat(it), []));
       return flat.length ? flat : null;
     };
-    const splitLongUnits = (units, cap) => {
+    const cutAtPhrases = (u, cap) => {
+      const n = u.length, cuts = [];
+      for (let i = 0; i < n - 1; i++) if (u[i].g) cuts.push(i + 1);
+      if (!cuts.length) return null;
+      const ends = [...cuts, n], target = n / Math.max(1, Math.ceil(lenRange(u, 0, n) / cap));
+      const best = new Map([[0, { parts: 0, cost: 0, prev: -1 }]]);
+      for (const a of [0, ...cuts]) {
+        const from = best.get(a); if (!from) continue;
+        for (const b of ends) {
+          if (b <= a) continue;
+          if (b - a < 3) continue; // never a 1–2 glyph piece
+          if (lenRange(u, a, b) > cap + 1e-6) break;
+          const cand = { parts: from.parts + 1, cost: from.cost + Math.abs((b - a) - target), prev: a };
+          const cur = best.get(b);
+          if (!cur || cand.parts < cur.parts || (cand.parts === cur.parts && cand.cost < cur.cost)) best.set(b, cand);
+        }
+      }
+      if (!best.has(n)) return null;
+      const out = [];
+      for (let b = n; b > 0; ) { const a = best.get(b).prev; out.unshift(u.slice(a, b)); b = a; }
+      return out;
+    };
+    const smartSplit = (u, cap, relax) => {
+      const glyphs = u.map(o => o.n.textContent);
+      const cost = cutCosts(glyphs, { phrase: u.map(o => !!o.g), item: u.map(o => !!o.item), terms: CFG.terms, bigram: BIGRAM });
+      // emergency only (already at the smallest size and a protected term still cannot fit): allow a cut inside it, as late as possible
+      // (prefer the edge of a shorter term inside it: 阿耨多羅｜三藐三菩提)
+      if (relax) {
+        const s = glyphs.join(''), edge = new Set();
+        for (const t of CFG.terms) { let at = s.indexOf(t); while (at >= 0) { edge.add(at); edge.add(at + t.length); at = s.indexOf(t, at + 1); } }
+        for (let p = 0; p < cost.length; p++) if (cost[p] === Infinity) cost[p] = edge.has(p) ? 15 : 30;
+      }
+      const pieces = smartPieces(u.length, cost, (a, b) => lenRange(u, a, b) <= cap + 1e-6);
+      return pieces ? pieces.map(([a, b]) => u.slice(a, b)) : null;
+    };
+    const splitLongUnits = (units, cap, relax) => {
       const out = [];
       for (const u of units) {
         if ( (u.length * ADV + Math.max(0, u.length - 1) * ls) <= cap + 1e-6) { out.push(u); continue; }
+        if (smart) {
+          const sp = smartSplit(u, cap) || (relax && vert ? smartSplit(u, cap, true) : null);
+          if (sp) { out.push(...sp); continue; }
+          // horizontal: the 16em row cap is typographic; a phrase that cannot be cut (protected term) may run past it if the screen is wide enough
+          if (!vert && emLen(u.length) <= physCap + 1e-6) { out.push(u); continue; }
+          termOverflow = true; // a protected term (or a piece that cannot be ≥3 glyphs) does not fit: only now may the size shrink
+          return null;
+        }
+        // rw-v26: a unit that is too long only because ≤2-glyph phrases were glued onto it (實無有法名為菩薩｜是故｜佛說)
+        // is first cut at its own phrase boundaries, every piece ≥3 glyphs and fitting — never inside a phrase that fits
+        const byPhrase = cutAtPhrases(u, cap);
+        if (byPhrase) { out.push(...byPhrase); continue; }
         const byItem = packItemCuts(u, cap);
         if (byItem) { out.push(...byItem); continue; }
         const n = u.length, need = Math.max(2, Math.ceil(emLen(n) / cap - 1e-9));
@@ -742,7 +967,11 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       if (whole <= cap + 1e-6) return [L];
       if (titleLike && !atFloor) return null;
       let units = unitsOf(L);
-      if (units.some(u => emLen(u.length) > cap + 1e-6)) {
+      if (smart && units.some(u => emLen(u.length) > cap + 1e-6)) {
+        units = splitLongUnits(units, cap, atFloor);
+        if (!units) return null;
+        if (!vert) cap = Math.max(cap, ...units.map(u => emLen(u.length))); // an uncuttable phrase kept whole past the 16em cap
+      } else if (units.some(u => emLen(u.length) > cap + 1e-6)) {
         // 16em is a hard horizontal row cap (shrinking the font does not raise it). A cap that comes from the
         // stage size grows when the type shrinks, so keep the phrase whole and try a smaller step first.
         const hardCap = vert ? 1e9 : 16;
@@ -768,6 +997,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       let used = 0;
       for (let li = 0; li < rawLines.length; li++) {
         const remain = Math.max(1, budget - used - (rawLines.length - li - 1));
+        physCap = vert ? capOf(S, tags[li]) : AW / (S * scaleOf(tags[li]));
         const cols = breakLine(rawLines[li], capOf(S, tags[li]), atFloor, tags[li], remain);
         if (!cols) return null;
         out.push(cols);
@@ -806,8 +1036,12 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       const S = steps[0];
       return okAt(S, false) ? S : 0;
     }
+    // verse (偈) keeps one stanza per page with one line per phrase, so it may still shrink (rule 5); a protected term too long may shrink
+    if (smart && maxS == null && !okAt(top, false)) el.dataset.shrink = rawLines.length > 1 ? 'verse' : termOverflow ? 'term' : 'fit';
+    else if (maxS == null) delete el.dataset.shrink;
     const candidates = [];
-    for (const s of steps) if (okAt(s, false)) candidates.push(s);
+    if (smart && maxS == null && okAt(top, false)) candidates.push(top);
+    else for (const s of steps) if (okAt(s, false)) candidates.push(s);
     // also try sizes between the last ladder step and the typographic floor, still keeping phrases whole
     if (!candidates.length) {
       let s = steps[steps.length - 1] - 2;
@@ -944,6 +1178,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       centre();
       glyphBox();
     }
+    if (guard > 0 && !el.dataset.shrink) el.dataset.shrink = 'measure';
     el.style.setProperty('--fs-ink', S + 'px');
     el.dataset.fs = String(S);
   }
@@ -1008,18 +1243,63 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     el.remove();
     return laid >= S0;
   };
+  // A single phrase longer than a page at the largest step is cut into page-sized pieces at the same smart points
+  // (、 items, then between terms — never inside a protected term, every piece ≥3 glyphs, pieces balanced).
+  const splitForPages = (k, text) => {
+    const pos = [], glyphs = [], phrase = [], item = [];
+    [...text].forEach((c, j, arr) => {
+      if (!(DROP.test(c) || ENUM.test(c) || MINOR.test(c) || MAJOR.test(c) || c === '\n')) { pos.push(arr.slice(0, j).join('').length); glyphs.push(c); phrase.push(false); item.push(false); }
+      else if (glyphs.length) { if (ENUM.test(c)) item[item.length - 1] = true; else if (!DROP.test(c) || OPEN.test(c)) phrase[phrase.length - 1] = true; }
+    });
+    const n = glyphs.length, cost = cutCosts(glyphs, { phrase, item, terms: CFG.terms, bigram: BIGRAM });
+    const out = [];
+    let a = 0;
+    while (a < n && !fitsLargest(k, text.slice(a ? pos[a] : 0))) {
+      const cuts = [];
+      for (let p = a + 3; p <= n - 3; p++) if (cost[p] !== Infinity) cuts.push(p);
+      let lo = 0, hi = cuts.length - 1, best = -1;
+      while (lo <= hi) { const mid = (lo + hi) >> 1; if (fitsLargest(k, text.slice(a ? pos[a] : 0, pos[cuts[mid]]))) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+      if (best < 0) break; // even the shortest allowed piece does not fit: a protected term overflows, the page may shrink
+      const maxG = cuts[best] - a, m = Math.ceil((n - a) / maxG), target = (n - a) / m;
+      let pick = best, pc = Infinity;
+      for (let j = 0; j <= best; j++) {
+        const g = cuts[j] - a;
+        if (g < maxG * 0.6) continue;
+        const sc = cost[cuts[j]] + 0.4 * Math.abs(g - target);
+        if (sc < pc) { pc = sc; pick = j; }
+      }
+      out.push(text.slice(a ? pos[a] : 0, pos[cuts[pick]]));
+      a = cuts[pick];
+    }
+    out.push(text.slice(a ? pos[a] : 0));
+    return out;
+  };
   const pagesForTurn = (k, text) => {
-    // titles and four-line 偈 stay one page (they may still shrink); shrink a lone phrase only when it cannot fit
-    if (k === 't' || k === 'i' || (k !== 'n' && text.includes('\n'))) return [text];
+    // titles stay one page; a 偈 stays one page per stanza (a stanza ends on 。！？), one line per phrase (it may still shrink)
+    if (k === 't' || k === 'i') return [text];
+    if (k !== 'n' && text.includes('\n')) {
+      if (fitsLargest(k, text)) return [text];
+      const stanzas = [];
+      let cur = [];
+      for (const line of text.split('\n')) { cur.push(line); if (/[。！？!?]\s*$/.test(line)) { stanzas.push(cur.join('\n')); cur = []; } }
+      if (cur.length) stanzas.push(cur.join('\n'));
+      return stanzas.length > 1 ? stanzas : [text];
+    }
     if (fitsLargest(k, text)) return [text];
-    const units = phraseUnits(text);
+    // units: whole phrases; one that cannot fit a page on its own is pre-cut at smart points (soft[i]: unit i ends mid-phrase)
+    const units = [], soft = [];
+    for (const u of phraseUnits(text)) {
+      const parts = fitsLargest(k, u) ? [u] : splitForPages(k, u);
+      parts.forEach((x, j) => { units.push(x); soft.push(j < parts.length - 1); });
+    }
     if (units.length <= 1) return [text];
     const join = (a, b) => units.slice(a, b).join('');
+    const mark = (t, b) => { if (soft[b - 1]) SPLIT_PAGES.add(t); return t; };
     const pages = [];
     let i = 0;
     while (i < units.length) {
       if (fitsLargest(k, join(i, units.length))) { pages.push(join(i, units.length)); break; }
-      if (!fitsLargest(k, units[i])) { pages.push(units[i]); i += 1; continue; } // single phrase may shrink
+      if (!fitsLargest(k, units[i])) { pages.push(mark(units[i], i + 1)); i += 1; continue; } // a protected term too long for a page: may shrink
       let lo = i + 1, hi = units.length - 1, best = i + 1;
       while (lo <= hi) {
         const mid = (lo + hi + 1) >> 1;
@@ -1028,18 +1308,19 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       // no 1–2 glyph leftover page: back up so the remainder has at least 3 glyphs when possible
       const rest = displayGlyphs(join(best, units.length));
       if (rest > 0 && rest < 3 && best > i + 1 && displayGlyphs(join(i, best - 1)) >= 3) best -= 1;
-      pages.push(join(i, best));
+      pages.push(mark(join(i, best), best));
       i = best;
     }
     return pages;
   };
+  const SPLIT_PAGES = new Set(); // page texts that end inside a phrase because the phrase cannot fit one page
   const paginateToFit = want => {
     if (!field.clientWidth) return (want != null ? want : idx);
     const src = want != null ? want : idx;
     const keep = src >= 0 && turns[src] ? turns[src][1] : '';
     const next = [];
     for (const t0 of rawTurns) {
-      for (const part of pagesForTurn(t0[0], t0[1])) next.push([t0[0], part, t0[2]]);
+      for (const part of pagesForTurn(t0[0], t0[1])) next.push(SPLIT_PAGES.has(part) ? [t0[0], part, t0[2], 'split'] : [t0[0], part, t0[2]]);
     }
     turns = next;
     N = turns.length;

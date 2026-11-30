@@ -49,6 +49,14 @@ texts/diamond-xz.js  — 大般若波羅蜜多經 卷第五百七十七 第九�
   
   The reading-marker titles in the 目錄 are this app's, not traditional 分 titles.
 
+
+vendor/fonts/KaiseiDecol-400-library-subset.woff2, vendor/fonts/KaiseiDecol-500-library-subset.woff2
+  — Library hero 「書房」 (Regular / 400) and the 讀 logo tile (Medium / 500).
+  Subset of Kaisei Decol (glyphs 讀書房在筆記, unaltered) by the Kaisei Project Authors,
+  https://github.com/Font-Kai/Kaisei (also on Google Fonts as Kaisei Decol).
+  SIL Open Font License 1.1 — see vendor/fonts/OFL-KaiseiDecol.txt. Used under the CSS name "Kaisei Decol".
+  Applied only to the 讀 tile and the 書房 span; all other UI stays on Noto Serif TC / Inter.
+
 vendor/fonts/RWBrush-subset.woff2  — brush-script face of the 對話 Dialogue mode
   Subset (1261 characters, glyphs unaltered) of MasaFont 正風毛筆 Regular v2.1 by Chun yu Yao,
   https://github.com/max32002/MasaFont , which is based on 衡山毛筆フォント行書 by Aoyagi Kouzan 青柳衡山.
