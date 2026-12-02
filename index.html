@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-r3="playful">
+<html lang="zh-Hant" data-theme="light" data-r3="playful" data-ui-lang="zh">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Reading Web · 讀書筆記</title>
-<meta name="description" content="Read sutras and your own PDFs, highlight, take notes and build flashcards. Everything stays in your browser.">
+<title>讀書筆記</title>
+<meta name="description" content="讀經、上傳 PDF，畫螢光筆、寫筆記、做單字卡。資料只存在這個瀏覽器。">
 <meta name="theme-color" content="#F7F4EE">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -15,99 +15,102 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Serif:ital,wght@0,400;0,600;1,400&display=swap">
 <!-- N7: Noto Serif TC subset (built-in sutras + UI) and Noto Serif Tibetan subset, OFL — see vendor/fonts/OFL.txt and OFL-NotoSerifTibetan.txt -->
-<!-- Kaisei Decol subset (書房 + 讀 tile), OFL — see vendor/fonts/OFL-KaiseiDecol.txt -->
+<!-- Kaisei Decol, Cormorant Garamond, RW Brush UI subsets — OFL, see vendor/fonts/OFL-*.txt and CREDITS.txt -->
 <link rel="preload" as="font" type="font/woff2" crossorigin href="vendor/fonts/NotoSerifTC-400-sutra-subset.woff2">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="vendor/fonts/NotoSerifTibetan-subset.woff2">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="vendor/fonts/KaiseiDecol-400-library-subset.woff2">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="vendor/fonts/KaiseiDecol-500-library-subset.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="vendor/fonts/CormorantGaramond-600-library-subset.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="vendor/fonts/RWBrush-ui-subset.woff2">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<a class="skip" href="#view" data-skip="text">Skip to text 跳至內文</a>
-<a class="skip" href="#panel" data-skip="notes" hidden>Skip to notes 跳至筆記</a>
+<a class="skip" href="#view" data-skip="text" data-i18n="skipText">跳至內文</a>
+<a class="skip" href="#panel" data-skip="notes" hidden data-i18n="skipNotes">跳至筆記</a>
 <header class="topbar">
-  <a class="brand" href="#/library" aria-label="Library"><span class="logo">讀</span><span class="brand-text">Reading Web <small lang="zh-Hant">讀書筆記</small></span></a>
+  <a class="brand" href="#/library" data-i18n-aria="brandAria"><span class="logo">讀</span><span class="brand-text" data-i18n="brand">讀書筆記</span></a>
   <nav class="nav">
-    <a href="#/library" data-nav="library">Library</a>
-    <a href="#/cards" data-nav="cards">Flashcards</a>
+    <a href="#/library" data-nav="library" data-i18n="library">書房</a>
+    <a href="#/cards" data-nav="cards" data-i18n="cards">單字卡</a>
   </nav>
   <div class="tools">
-    <button class="icon-btn" id="sizeBtn" title="Text size" aria-label="Text size" aria-expanded="false" aria-controls="sizePop">Aa</button>
-    <div class="size-pop" id="sizePop" role="group" aria-label="Text size">
-      <button class="icon-btn" id="fontDown" title="Smaller text" aria-label="Smaller text">A−</button>
+    <button class="icon-btn" id="sizeBtn" data-i18n-title="textSize" data-i18n-aria="textSize" aria-expanded="false" aria-controls="sizePop">Aa</button>
+    <div class="size-pop" id="sizePop" role="group" data-i18n-aria="textSize">
+      <button class="icon-btn" id="fontDown" data-i18n-title="smallerText" data-i18n-aria="smallerText">A−</button>
       <output id="fsVal" aria-live="polite"></output>
-      <button class="icon-btn" id="fontUp" title="Larger text" aria-label="Larger text">A+</button>
+      <button class="icon-btn" id="fontUp" data-i18n-title="largerText" data-i18n-aria="largerText">A+</button>
     </div>
-    <button class="icon-btn" id="themeBtn" title="Light / dark" aria-label="Toggle dark mode">◐</button>
-    <button type="button" class="icon-btn top-toggle" id="topToggle" aria-expanded="true" aria-label="Hide top bar 收合頂列" title="Hide top bar 收合頂列"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9 L7 5 L11 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="icon-btn lang-btn" id="langBtn" aria-pressed="false" data-i18n-aria="langToggleAria" data-i18n-title="langToggleTitle"><span class="lang-zh" lang="zh-Hant">中</span><span class="lang-slash" aria-hidden="true">/</span><span class="lang-en">EN</span></button>
+    <button class="icon-btn" id="themeBtn" data-i18n-title="themeTitle" data-i18n-aria="toggleTheme">◐</button>
+    <button type="button" class="icon-btn top-toggle" id="topToggle" aria-expanded="true" data-i18n-aria="hideTop" data-i18n-title="hideTop"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9 L7 5 L11 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
 </header>
 
 <main id="view" tabindex="-1"></main>
 
 <!-- floating selection / highlight toolbar -->
-<div id="selbar" class="selbar" hidden role="toolbar" aria-label="Highlight tools">
+<div id="selbar" class="selbar" hidden role="toolbar" data-i18n-aria="hlTools">
   <div class="swatches">
-    <button class="sw sw-yellow" data-color="yellow" title="1 · Yamabuki 山吹" aria-label="Highlight yamabuki (yellow)" aria-keyshortcuts="1"></button>
-    <button class="sw sw-green" data-color="green" title="2 · Matcha 抹茶" aria-label="Highlight matcha (green)" aria-keyshortcuts="2"></button>
-    <button class="sw sw-pink" data-color="pink" title="3 · Sakura 櫻" aria-label="Highlight sakura (pink)" aria-keyshortcuts="3"></button>
-    <button class="sw sw-blue" data-color="blue" title="4 · Ai 藍" aria-label="Highlight ai indigo (blue)" aria-keyshortcuts="4"></button>
+    <button class="sw sw-yellow" data-color="yellow" data-i18n-title="colorTitleYamabuki" data-i18n-aria="hlYamabuki" aria-keyshortcuts="1"></button>
+    <button class="sw sw-green" data-color="green" data-i18n-title="colorTitleMatcha" data-i18n-aria="hlMatcha" aria-keyshortcuts="2"></button>
+    <button class="sw sw-pink" data-color="pink" data-i18n-title="colorTitleSakura" data-i18n-aria="hlSakura" aria-keyshortcuts="3"></button>
+    <button class="sw sw-blue" data-color="blue" data-i18n-title="colorTitleAi" data-i18n-aria="hlAi" aria-keyshortcuts="4"></button>
   </div>
   <span class="sep"></span>
-  <button class="tb" data-act="note" title="N · Highlight and add a note 筆記" aria-keyshortcuts="N">✎ Note</button>
-  <button class="tb" data-act="card" title="C · Add to flashcards 單字卡" aria-keyshortcuts="C">＋ Card</button>
-  <button class="tb" data-act="link" title="L · Link to another passage 連結" aria-label="Link to another passage 連結" aria-keyshortcuts="L">⤳<span class="tb-label"> Link</span></button>
-  <button class="tb danger" data-act="remove" title="Del · Remove highlight" aria-label="Remove highlight" aria-keyshortcuts="Delete" hidden>✕<span class="tb-label"> Remove</span></button>
+  <button class="tb" data-act="note" data-i18n-title="noteTitle" aria-keyshortcuts="N">✎ <span data-i18n="note">筆記</span></button>
+  <button class="tb" data-act="card" data-i18n-title="cardTitle" aria-keyshortcuts="C">＋ <span data-i18n="card">單字卡</span></button>
+  <button class="tb" data-act="link" data-i18n-title="linkTitle" data-i18n-aria="linkTitle" aria-keyshortcuts="L">⤳ <span data-i18n="link">連結</span></button>
+  <button class="tb danger" data-act="remove" data-i18n-title="removeHlTitle" data-i18n-aria="removeHlAria" aria-keyshortcuts="Delete" hidden>✕ <span data-i18n="remove">移除</span></button>
 </div>
 
-<div id="ctxMenu" class="ctxmenu" role="menu" aria-label="Selection 選取" hidden>
-  <button type="button" role="menuitem" data-ctx="link">⤳ 連結 Link to…</button>
-  <button type="button" role="menuitem" data-ctx="hl"><span class="cdot"></span>螢光筆 Highlight</button>
-  <button type="button" role="menuitem" data-ctx="copy">複製 Copy</button>
+<div id="ctxMenu" class="ctxmenu" role="menu" data-i18n-aria="selectionMenu" hidden>
+  <button type="button" role="menuitem" data-ctx="link">⤳ <span data-i18n="linkTo">連結到…</span></button>
+  <button type="button" role="menuitem" data-ctx="hl"><span class="cdot"></span><span data-i18n="highlight">螢光筆</span></button>
+  <button type="button" role="menuitem" data-ctx="copy" data-i18n="copy">複製</button>
 </div>
 <div id="linkBanner" class="linkbanner" role="status" aria-live="polite" hidden>
   <span class="lb-text"></span>
-  <span class="lb-acts"><button type="button" class="btn small ghost" data-lb="toc">目錄 Contents</button><button type="button" class="btn small primary" data-lb="ok" hidden>連結 Link</button><button type="button" class="btn small ghost" data-lb="cancel" aria-label="Cancel linking (Esc)">✕</button></span>
+  <span class="lb-acts"><button type="button" class="btn small ghost" data-lb="toc" data-i18n="contents">目錄</button><button type="button" class="btn small primary" data-lb="ok" hidden data-i18n="link">連結</button><button type="button" class="btn small ghost" data-lb="cancel" data-i18n-aria="cancelLinkAria">✕</button></span>
 </div>
-<button type="button" id="backPill" class="backpill" hidden>← 返回 Back</button>
+<button type="button" id="backPill" class="backpill" hidden>← <span data-i18n="back">返回</span></button>
 
 <dialog id="cardDlg" class="dlg">
   <form method="dialog" id="cardForm">
-    <h3 id="cardDlgTitle">Add to flashcards 加入單字卡</h3>
-    <label>Word / phrase 單字
+    <h3 id="cardDlgTitle" data-i18n="addCard">加入單字卡</h3>
+    <label><span data-i18n="word">單字</span>
       <input name="term" required autocomplete="off">
     </label>
-    <label class="defrow">Definition 釋義
-      <textarea name="def" rows="4" placeholder="Type your own definition, or look it up (English words)"></textarea>
+    <label class="defrow"><span data-i18n="definition">釋義</span>
+      <textarea name="def" rows="4" data-i18n-placeholder="defPlaceholder" placeholder="自行填寫釋義，或查詞典（英文單字）"></textarea>
     </label>
     <div class="row">
-      <button type="button" class="btn ghost" id="lookupBtn">Look up (dictionaryapi.dev)</button>
+      <button type="button" class="btn ghost" id="lookupBtn" data-i18n="lookup">查詞典</button>
       <span class="hint" id="lookupMsg"></span>
-      <button type="button" class="btn small ghost" id="openDup" hidden>Open existing</button>
+      <button type="button" class="btn small ghost" id="openDup" hidden data-i18n="openExisting">開啟已有</button>
     </div>
-    <label>Context sentence 例句
+    <label><span data-i18n="context">例句</span>
       <textarea name="context" rows="3"></textarea>
     </label>
     <p class="hint" id="cardSrc"></p>
     <div class="row end">
-      <button type="button" class="btn danger ghost" id="cardDelete" hidden>Delete</button>
+      <button type="button" class="btn danger ghost" id="cardDelete" hidden data-i18n="delete">刪除</button>
       <span class="grow"></span>
-      <button type="button" class="btn ghost" id="cardCancel">Cancel</button>
-      <button type="submit" value="save" class="btn primary" id="cardSave">Save</button>
+      <button type="button" class="btn ghost" id="cardCancel" data-i18n="cancel">取消</button>
+      <button type="submit" value="save" class="btn primary" id="cardSave" data-i18n="save">儲存</button>
     </div>
-    <p class="hint kbd-hint">Enter ↵ save · Esc cancel · Ctrl/⌘+Enter save from any field</p>
+    <p class="hint kbd-hint" data-i18n="cardKbdHint">Enter ↵ 儲存 · Esc 取消 · Ctrl/⌘+Enter 任意欄位儲存</p>
   </form>
 </dialog>
 
 <dialog id="restoreDlg" class="dlg" aria-labelledby="restoreTitle">
   <form method="dialog">
-    <h3 id="restoreTitle">Restore a backup 還原備份</h3>
+    <h3 id="restoreTitle" data-i18n="restoreTitle">還原備份</h3>
     <div id="restoreInfo"></div>
     <div class="row end">
-      <button type="button" class="btn danger ghost" id="restoreReplace">取代 Replace</button>
+      <button type="button" class="btn danger ghost" id="restoreReplace" data-i18n="replace">取代</button>
       <span class="grow"></span>
-      <button type="button" class="btn ghost" id="restoreCancel">Cancel</button>
-      <button type="button" class="btn primary" id="restoreMerge">合併 Merge</button>
+      <button type="button" class="btn ghost" id="restoreCancel" data-i18n="cancel">取消</button>
+      <button type="button" class="btn primary" id="restoreMerge" data-i18n="merge">合併</button>
     </div>
   </form>
 </dialog>

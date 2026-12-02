@@ -14,6 +14,12 @@ img/art/enso.webp
   Ensō circle drawn procedurally for this app (ux-rounds/make_art.py). Original work, dedicated to
   the public domain (CC0 1.0).
 
+img/speakers/buddha.png, buddha-line.png, buddha-wash.png,
+img/speakers/subhuti.png, subhuti-line.png, subhuti-wash.png,
+img/speakers/ananda.png, ananda-line.png, ananda-wash.png
+  Original line-and-wash figures of 佛, 須菩提 and 阿難 drawn for this app's 金剛經 對話 / 墨書 mode.
+  The drawings are original work for Reading Web (not copies of a copyrighted illustration).
+
 Section dividers (a short hairline with a small vermilion square) are pure CSS in css/app.css,
 designed for this app; no image file. CC0 1.0.
 
@@ -55,12 +61,25 @@ vendor/fonts/KaiseiDecol-400-library-subset.woff2, vendor/fonts/KaiseiDecol-500-
   Subset of Kaisei Decol (glyphs 讀書房在筆記, unaltered) by the Kaisei Project Authors,
   https://github.com/Font-Kai/Kaisei (also on Google Fonts as Kaisei Decol).
   SIL Open Font License 1.1 — see vendor/fonts/OFL-KaiseiDecol.txt. Used under the CSS name "Kaisei Decol".
-  Applied only to the 讀 tile and the 書房 span; all other UI stays on Noto Serif TC / Inter.
+  Applied only to the 讀 tile and the 書房 span. (The ZH Flashcards heading 單字卡 stays on Noto Serif TC:
+  卡 is not in any Kaisei cut, and a mixed-font three-character heading would look broken.)
 
-vendor/fonts/RWBrush-subset.woff2  — brush-script face of the 對話 Dialogue mode
+vendor/fonts/CormorantGaramond-600-library-subset.woff2
+  — English display face for the Library and Flashcards page headings (weight 600).
+  Subset of Cormorant Garamond (glyphs for "Library" and "Flashcards", unaltered) by Christian Thalmann,
+  with the original Garamond punches of Claude Garamont as its model,
+  https://github.com/CatharsisFonts/Cormorant (also on Google Fonts as Cormorant Garamond).
+  SIL Open Font License 1.1 — see vendor/fonts/OFL-CormorantGaramond.txt. Used under the CSS name "Cormorant Garamond".
+  Applied only to those English headings; compact nav labels stay on the UI font.
+
+vendor/fonts/RWBrush-subset.woff2  — brush-script face of 墨書 (Ink) mode body text
   Subset (1261 characters, glyphs unaltered) of MasaFont 正風毛筆 Regular v2.1 by Chun yu Yao,
   https://github.com/max32002/MasaFont , which is based on 衡山毛筆フォント行書 by Aoyagi Kouzan 青柳衡山.
   SIL Open Font License 1.1 — see vendor/fonts/OFL-MasaFont.txt. Used under the CSS name "RW Brush".
+
+vendor/fonts/RWBrush-ui-subset.woff2  — tiny 墨書 UI subset of the same MasaFont 正風毛筆 Regular
+  Glyphs 墨書 only, unaltered, for the Library card tag/button and the reader mode toggle.
+  Used under the CSS name "RW Brush UI". License same as above (OFL-MasaFont.txt).
 
 vendor/fonts/NotoSerifTibetan-subset.woff2  — Noto Serif Tibetan (Regular), SIL Open Font License 1.1
   Source: Google Fonts ofl/notoseriftibetan (Noto Serif Tibetan variable font, instanced at wght 400).

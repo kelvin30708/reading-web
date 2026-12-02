@@ -8,6 +8,9 @@
 // m = 曼殊室利; a = 阿難; j = 救脫; y = 十二藥叉大將; i = intro.
 // The reading view (.doc) stays in the DOM untouched, so highlights, notes, cards and links keep their anchors;
 // the dark stage is a read-only presentation (no [data-anchor]) — mark text in 閱讀 Reading.
+import { t, isZh, inkLabelHTML } from './i18n.js';
+import { SPEAKER_PATHS } from './speaker-paths.js';
+
 const SPK_BY = {
   'diamond-xz': { b: { name: '世尊', en: 'The Buddha' }, s: { name: '善現', en: 'Subhūti' } },
   'diamond-zh': { b: { name: '世尊', en: 'The Buddha' }, s: { name: '須菩提', en: 'Subhūti' } },
@@ -40,8 +43,8 @@ const REPLY_HEAD = /^(?:(?:不也|不爾|否也|不然|如是|甚多|唯然|希�
 // joinCuts: rejoin a passage that the source cut mid-phrase (PDF page break, or after 、). Default on.
 // terms: extra protected terms for this text (names, fixed terms) — a line/column/page is never broken inside one.
 const DLG_CONFIG = {
-  'diamond-zh': { vocativePages: true, terms: ['長老須菩提', '慧命須菩提', '祇樹給孤獨園', '舍衛大城', '舍衛國', '然燈佛', '歌利王', '須陀洹', '斯陀含', '阿那含', '阿蘭那行', '無諍三昧', '金剛般若波羅蜜', '千二百五十人'] },
-  'diamond-xz': { vocativePages: true, terms: ['具壽善現', '室羅筏', '誓多林', '給孤獨園', '預流', '一來', '不還', '無諍住', '然燈如來', '羯利王', '能斷金剛', '鄔波尼殺曇', '俱胝那庾多', '那庾多', '摩納婆', '補特伽羅'] },
+  'diamond-zh': { vocativePages: true, speakerFigures: true, terms: ['長老須菩提', '慧命須菩提', '祇樹給孤獨園', '舍衛大城', '舍衛國', '然燈佛', '歌利王', '須陀洹', '斯陀含', '阿那含', '阿蘭那行', '無諍三昧', '金剛般若波羅蜜', '千二百五十人'] },
+  'diamond-xz': { vocativePages: true, speakerFigures: true, terms: ['具壽善現', '室羅筏', '誓多林', '給孤獨園', '預流', '一來', '不還', '無諍住', '然燈如來', '羯利王', '能斷金剛', '鄔波尼殺曇', '俱胝那庾多', '那庾多', '摩納婆', '補特伽羅'] },
   'medicine-zh': { terms: ['藥師琉璃光如來', '琉璃光', '曼殊室利', '救脫菩薩', '日光遍照', '月光遍照', '琰魔法王', '琰魔王', '剎帝利', '灌頂王', '十二藥叉大將', '藥叉大將', '苾芻尼', '苾芻', '鄔波索迦', '鄔波斯迦', '揭路荼', '緊捺洛', '莫呼洛伽', '阿素洛', '健達縛', '三摩地'] },
   'qixin-zh': { terms: ['阿梨耶識', '如來藏', '真如', '摩訶衍', '修多羅', '奢摩他', '毘鉢舍那', '阿羅漢', '辟支佛', '娑婆世界', '兜率天', '一行三昧', '真如三昧'] }
 };
@@ -68,11 +71,250 @@ export function dlgConfig(id) {
   const terms = [...new Set([...BASE_TERMS, ...names, ...(own.terms || []), ...(user.terms || [])])].sort((a, b) => b.length - a.length);
   return {
     vocativePages, vocatives, formulas, terms,
+    speakerFigures: (user.speakerFigures ?? own.speakerFigures) === true,
     joinCuts: (user.joinCuts ?? own.joinCuts) !== false,
     VOC: vocativePages ? new RegExp(`(?:${[...vocatives].sort((a, b) => b.length - a.length).map(esc_re).join('|')})[！!]`, 'g') : null,
     FORMULA_TOKEN: new RegExp(`(?:${[...formulas].sort((a, b) => b.length - a.length).map(esc_re).join('|')})[？?]?`, 'g')
   };
 }
+
+// ---------- speaker figures (金剛經 對話 only: diamond-zh / diamond-xz) ----------
+// 誰說話就誰亮: narration frames such as 如是我聞 / 爾時 / 白佛言 are 阿難;
+// 佛言 / 佛告須菩提 and the speech that follows are 佛; 須菩提's questions and 不也世尊 are 須菩提.
+// Rule-based detector + an exact-text override map. Source text is never edited.
+const FIG_NONE = '';
+const FIG_BUDDHA = 'buddha', FIG_SUBHUTI = 'subhuti', FIG_ANANDA = 'ananda';
+// Announces that the Buddha will speak (or is speaking a verse). Does not match 佛說是經已 / 薄伽梵說是經已.
+const BUDDHA_ANNOUNCE = /^(?:說是語已[，、]?|作是語已[，、]?)?(?:爾時[，、]?)?(?:佛(?:復)?告|佛言|世尊[，、]?(?:復)?告|世尊而說(?:偈言|頌曰))/;
+const INHERIT_LEAD = /^(?:若)?作是言[：:「」]*$/;
+const FIG_COLOPHON = /^(?:姚秦|三藏法師|真言(?:\n|$)|金剛般若波羅蜜經$|能斷金剛分$)/;
+// Exact-trim overrides. Keep these rare; list every use in the audit as ambiguous.
+const SPEAKER_OVERRIDE = {
+  'diamond-xz': { '若作是言：': FIG_BUDDHA }
+};
+const FIG_AMBIGUOUS = {
+  'diamond-zh': [
+    { text: '爾時，世尊而說偈言：', reason: '阿難宣告「世尊而說偈言」，但這頁依規則亮佛（偈的引子）' },
+    { text: '佛說是經已，長老須菩提及諸比丘、比丘尼、優婆塞、優婆夷，一切世間天、人、阿修羅，聞佛所說，皆大歡喜，信受奉行。', reason: '流通分同時寫到佛與須菩提，依旁白規則亮阿難' },
+    { text: '爾時，須菩提聞說是經，深解義趣，涕淚悲泣', reason: '旁白寫須菩提的神情，依規則亮阿難，不是須菩提在說話' },
+    { text: '姚秦天竺三藏鳩摩羅什譯', reason: '譯者題記，沒有講者，三人皆暗' },
+    { text: '金剛般若波羅蜜經', reason: '經題收束，沒有講者，三人皆暗' },
+    { text: '真言\n那謨婆伽跋帝 鉢喇壤 波羅弭多曳   唵伊利底   伊室利   輸盧馱 毘舍耶 毘舍耶 莎婆訶', reason: '真言，沒有講者，三人皆暗' }
+  ],
+  'diamond-xz': [
+    { text: '若作是言：', reason: '世尊話中的「若作是言」，原文標成旁白頁；覆寫為佛（承接上一句）' },
+    { text: '爾時，世尊而說頌曰：', reason: '阿難宣告「世尊而說頌曰」，依規則亮佛（頌的引子）' },
+    { text: '時，薄伽梵說是經已，尊者善現及諸苾芻、苾芻尼、鄔波索迦、鄔波斯迦，并諸世間天、人、阿素洛、健達縛等，聞薄伽梵所說經已，皆大歡喜、信受奉行。', reason: '流通分同時寫到佛與善現，依旁白規則亮阿難' },
+    { text: '爾時，具壽善現聞法威力悲泣墮淚，俛仰捫淚', reason: '旁白寫善現的神情，依規則亮阿難' },
+    { text: '三藏法師玄奘奉　詔譯', reason: '譯者題記，沒有講者，三人皆暗' }
+  ]
+};
+export function detectSpeaker(id, k, text, prev = FIG_NONE) {
+  const raw = String(text || '').trim();
+  const ov = SPEAKER_OVERRIDE[id] && Object.prototype.hasOwnProperty.call(SPEAKER_OVERRIDE[id], raw);
+  if (ov) return SPEAKER_OVERRIDE[id][raw];
+  if (k === 't' || k === 'i') return FIG_NONE;
+  if (k === 'b') return FIG_BUDDHA;
+  if (k === 's') return FIG_SUBHUTI;
+  if (k !== 'n') return prev || FIG_NONE;
+  if (FIG_COLOPHON.test(raw)) return FIG_NONE;
+  if (INHERIT_LEAD.test(raw)) return prev || FIG_BUDDHA;
+  if (BUDDHA_ANNOUNCE.test(raw)) return FIG_BUDDHA;
+  return FIG_ANANDA;
+}
+export function figuresForTurns(id, turns) {
+  let prev = FIG_NONE;
+  return (turns || []).map(t => {
+    const fig = detectSpeaker(id, t[0], t[1], prev);
+    if (fig) prev = fig;
+    return fig;
+  });
+}
+export function speakerAmbiguous(id) { return (FIG_AMBIGUOUS[id] || []).slice(); }
+
+const FIG_SVG = {
+  buddha: `<svg viewBox="0 0 240 320" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <!-- Seated Buddha, three-quarter facing left (toward 須菩提). Halo, ushnisha, lotus. -->
+  <g opacity=".8">
+    <circle cx="138" cy="96" r="70" stroke-width="1.05"/>
+    <circle cx="138" cy="96" r="61" stroke-width="1.6"/>
+  </g>
+  <!-- 肉髻 -->
+  <path d="M128 48c2-16 8-26 14-26s12 10 13 26" stroke-width="1.7"/>
+  <path d="M132 36c3-5 6.5-7.5 10-7.5s7 2.5 10 7.5" stroke-width="1.25"/>
+  <!-- head looking left: crown, back, jaw, chin, lips, nose, brow -->
+  <path d="M154 58
+    c14 6 24 24 24 46
+    c0 16-6 30-16 38
+    c-8 6-16 8-24 6
+    c-6-1-18-6-26-16
+    c-4-6-8-10-9-18
+    c-1-4 1-8 5-10
+    c3-2 6-6 7-10
+    c2-8 6-18 16-24
+    c7-5 16-8 23-8z" stroke-width="1.7"/>
+  <!-- ear (near, right side of the head) -->
+  <path d="M166 92c8 2 12 14 8 26-2 6-6 10-11 11" stroke-width="1.55"/>
+  <!-- brow + eye looking left, far-eye hint, urna, nose already in silhouette, mouth -->
+  <path d="M116 92c8-5 20-6 30-2" stroke-width="1.2"/>
+  <path d="M118 104c8-4 18-4 24 1" stroke-width="1.4"/>
+  <path d="M122 104c2 2.2 5.2 2.6 7.4.2" stroke-width="1.1"/>
+  <path d="M148 100c3 0 6 1 7 3" stroke-width=".95"/>
+  <circle cx="132" cy="90" r="1.3" fill="currentColor" stroke="none"/>
+  <path d="M118 122c5 3.5 14 4 22 0" stroke-width="1.2"/>
+  <!-- neck -->
+  <path d="M132 140c2 8 8 12 16 12 8 0 12-4 14-12"/>
+  <!-- torso, 3/4 to the left; left shoulder nearer 須菩提 -->
+  <path d="M78 168c12-22 32-32 58-33 28-1 52 10 66 28" stroke-width="1.7"/>
+  <path d="M78 168c-8 26-6 56 8 80 12 20 32 34 54 36" stroke-width="1.7"/>
+  <path d="M202 163c8 28 6 58-8 82-12 20-32 36-56 38" stroke-width="1.7"/>
+  <!-- robe folds -->
+  <path d="M138 152c-10 12-20 20-22 38-3 22 4 42 16 58" stroke-width="1.25"/>
+  <path d="M154 152c10 14 16 30 12 52-3 18-10 34-20 46" stroke-width="1.2"/>
+  <path d="M124 186c12 8 28 10 42 2" stroke-width="1.15"/>
+  <path d="M118 210c10 6 24 8 36 2" stroke-width="1.1"/>
+  <!-- both hands in the lap, a quiet dhyāna mudra -->
+  <path d="M118 222c10 12 26 16 42 8" stroke-width="1.55"/>
+  <path d="M124 226c10 7 24 8 34 2" stroke-width="1.25"/>
+  <path d="M128 222h32" stroke-width="1.2"/>
+  <!-- lotus -->
+  <path d="M58 252c18 8 42 16 72 16 32 0 60-8 80-18" stroke-width="1.65"/>
+  <path d="M62 252c-8 16 20 32 70 32 52 0 80-16 76-32" stroke-width="1.65"/>
+  <path d="M86 274c12 10 32 16 46 16 16 0 36-6 50-16" stroke-width="1.2"/>
+  <path d="M100 228c-6 10-4 20 6 28" stroke-width="1.15"/>
+  <path d="M176 226c6 10 4 20-6 28" stroke-width="1.15"/>
+</svg>`,
+  subhuti: `<svg viewBox="0 0 220 320" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <!-- Elder 須菩提 kneeling, three-quarter facing right toward the Buddha; 合掌, 偏袒右肩. -->
+  <!-- shaved head in 3/4, looking up and right -->
+  <path d="M86 48
+    c-16 8-26 26-26 46
+    c0 16 6 30 18 38
+    c8 6 18 8 26 6
+    c8-2 18-8 24-18
+    c3-5 6-9 6-14
+    c0-4-2-7-5-9
+    c-3-2-5-6-5-10
+    c-2-10-8-20-18-26
+    c-8-5-18-6-26-8z" stroke-width="1.7"/>
+  <!-- ear (near, left side of the head) -->
+  <path d="M74 88c-8 2-11 14-7 26 2 6 6 10 11 11" stroke-width="1.5"/>
+  <!-- brow, eye looking right, mouth -->
+  <path d="M96 86c10-4 22-4 32 2" stroke-width="1.2"/>
+  <path d="M104 98c10-3.5 20-2.5 26 2" stroke-width="1.4"/>
+  <path d="M110 97.5c2 2.2 5.4 2.6 7.4.2" stroke-width="1.1"/>
+  <path d="M118 120c8 3 18 2.5 26-2" stroke-width="1.2"/>
+  <!-- neck -->
+  <path d="M108 128c2 8 8 12 16 12 7 0 12-4 13-11"/>
+  <!-- left (near) shoulder, robed; the robe crosses the chest and leaves the right shoulder bare -->
+  <path d="M58 160c10-22 28-34 50-36 12-1 24 2 32 8" stroke-width="1.65"/>
+  <path d="M58 160c-6 26 0 54 14 76 10 16 26 30 46 34" stroke-width="1.65"/>
+  <path d="M72 158c16 18 26 40 28 64" stroke-width="1.25"/>
+  <path d="M80 186c10 12 16 26 16 42" stroke-width="1.15"/>
+  <!-- bare right shoulder + upper arm, toward the Buddha -->
+  <path d="M148 140c16 6 28 20 30 36" stroke-width="1.65"/>
+  <path d="M178 176c4 20-2 42-14 60" stroke-width="1.55"/>
+  <path d="M152 144c8 16 8 34 1 50" stroke-width="1.2"/>
+  <!-- 合掌 at the chest, clearly below the chin, fingers up and toward the Buddha -->
+  <path d="M132 172c-1 14 1 26 6 36" stroke-width="1.65"/>
+  <path d="M150 170c3 14 4 26 0 36" stroke-width="1.65"/>
+  <path d="M138 208c5 5 12 6 18 4" stroke-width="1.4"/>
+  <path d="M134 172l7-26" stroke-width="1.5"/>
+  <path d="M148 170l-4-26" stroke-width="1.5"/>
+  <path d="M138 172l5-20" stroke-width="1.25"/>
+  <path d="M146 171l-3-20" stroke-width="1.25"/>
+  <path d="M141 172l2-16" stroke-width="1.1"/>
+  <!-- kneeling in 3/4: thighs down, shins along the ground, 右膝著地 -->
+  <path d="M72 236c-2 16 10 32 36 40" stroke-width="1.6"/>
+  <path d="M156 240c6 14-4 30-28 38" stroke-width="1.6"/>
+  <path d="M72 236c12 12 32 20 50 20 20 0 40-8 52-20" stroke-width="1.5"/>
+  <path d="M54 270c20 16 48 24 74 24 28 0 58-8 78-24" stroke-width="1.6"/>
+  <path d="M68 278h18M184 278h-18" stroke-width="1.25"/>
+  <path d="M92 248c8 10 22 16 34 16" stroke-width="1.15"/>
+</svg>`,
+  ananda: `<svg viewBox="0 0 220 320" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <!-- Young 阿難, facing the reader, recounting the scene. No halo, no ushnisha. -->
+  <ellipse cx="110" cy="78" rx="34" ry="38" stroke-width="1.7"/>
+  <path d="M82 58c8-10 18-15 28-15 12 0 24 5 32 15" stroke-width="1.25"/>
+  <!-- youthful ears (not long lobes) -->
+  <path d="M76 76c-8 3-10 16-5 26 2 5 6 8 10 9" stroke-width="1.5"/>
+  <path d="M144 76c8 3 10 16 5 26-2 5-6 8-10 9" stroke-width="1.5"/>
+  <!-- brows, eyes to the reader, nose, a speaking mouth -->
+  <path d="M90 70c8-4 16-4 20 0" stroke-width="1.15"/>
+  <path d="M114 70c8-4 16-4 20 0" stroke-width="1.15"/>
+  <path d="M92 84c6-3.2 14-3.4 18 0" stroke-width="1.4"/>
+  <path d="M114 84c6-3.2 14-3.4 18 0" stroke-width="1.4"/>
+  <path d="M97 84c1.6 2 4.4 2.4 6.4.2" stroke-width="1.05"/>
+  <path d="M119 84c1.6 2 4.4 2.4 6.4.2" stroke-width="1.05"/>
+  <path d="M110 88c0 10-2 16-7 20" stroke-width="1.2"/>
+  <path d="M100 116c7 4 16 4 20 0" stroke-width="1.25"/>
+  <path d="M106 118c2.4 3.2 8 3.2 10.2 0" stroke-width="1.1"/>
+  <!-- neck + collar -->
+  <path d="M96 116v16c5 9 23 9 28 0v-16"/>
+  <path d="M96 132c7 9 21 9 28 0" stroke-width="1.2"/>
+  <!-- full robe, both shoulders -->
+  <path d="M48 158c14-24 36-34 62-34s48 10 62 34" stroke-width="1.7"/>
+  <path d="M48 158c-8 32-2 64 16 88 12 16 32 28 46 28" stroke-width="1.7"/>
+  <path d="M172 158c8 32 2 64-16 88-12 16-32 28-46 28" stroke-width="1.7"/>
+  <!-- chest folds -->
+  <path d="M92 144c-8 26-8 52-2 76" stroke-width="1.2"/>
+  <path d="M128 144c8 26 8 52 2 76" stroke-width="1.2"/>
+  <path d="M100 156c8 5 20 5 28 0" stroke-width="1.15"/>
+  <!-- left hand, lower, open, as if holding the tale -->
+  <path d="M70 200c-12 6-18 18-12 30 5 10 16 14 26 12" stroke-width="1.55"/>
+  <path d="M62 218c-7 0-11 4-11 9" stroke-width="1.2"/>
+  <path d="M68 224c-6 2-8 6-7 10" stroke-width="1.15"/>
+  <!-- right arm raised; an open palm toward the reader, recounting -->
+  <path d="M160 150c10-8 24-10 32 0 6 8 4 18-2 24" stroke-width="1.6"/>
+  <path d="M190 152
+    c2-10 10-16 18-14
+    c8 2 12 12 8 20
+    c-2 6-6 10-12 12
+    c-6 1-12-1-16-6
+    c-2-3-1-8 2-12z" stroke-width="1.5"/>
+  <path d="M198 140c1-7 4-11 8-12" stroke-width="1.2"/>
+  <path d="M204 142c2-6 6-9 10-9" stroke-width="1.15"/>
+  <path d="M208 148c3-4 7-6 11-5" stroke-width="1.1"/>
+  <path d="M208 156c4-2 8-2 11 1" stroke-width="1.05"/>
+  <!-- sleeve folds -->
+  <path d="M54 176c-10 12-10 28 0 42" stroke-width="1.25"/>
+  <path d="M166 164c10 6 14 20 8 36" stroke-width="1.25"/>
+  <!-- seat -->
+  <path d="M44 250c16 12 38 20 66 20 28 0 52-8 68-20" stroke-width="1.65"/>
+  <path d="M48 250c-6 16 20 32 62 32 44 0 70-16 66-32" stroke-width="1.65"/>
+  <path d="M76 270c10 10 22 14 34 14 14 0 28-4 38-14" stroke-width="1.15"/>
+</svg>`
+};
+const FIG_LABEL = { buddha: '佛', subhuti: '須菩提', ananda: '阿難' };
+const figSvg = name => {
+  const p = SPEAKER_PATHS[name];
+  if (!p) return `<img src="img/speakers/${name}.png" alt="">`;
+  const meet = name === 'buddha' ? 'xMinYMin meet' : 'xMidYMax meet';
+  return `<svg class="fig-svg" viewBox="${p.viewBox}" preserveAspectRatio="${meet}" aria-hidden="true" focusable="false">
+    <defs>
+      <mask id="fig-mask-${name}" maskUnits="userSpaceOnUse">
+        <rect x="0" y="0" width="${p.width}" height="${p.height}" fill="black"/>
+        ${String(p.d).split(/(?=[Mm])/).filter(Boolean).map(seg =>
+          `<path class="fig-draw" d="${seg}" fill="none" stroke="white" stroke-width="${p.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`
+        ).join('')}
+      </mask>
+    </defs>
+    <image class="fig-line-draw" href="img/speakers/${name}-line.png" width="${p.width}" height="${p.height}" mask="url(#fig-mask-${name})"/>
+    <image class="fig-line-full" href="img/speakers/${name}-line.png" width="${p.width}" height="${p.height}"/>
+    <image class="fig-wash" href="img/speakers/${name}-wash.png" width="${p.width}" height="${p.height}"/>
+  </svg>`;
+};
+const speakersMarkup = () => `<div class="ink-speakers" id="inkSpeakers" aria-hidden="true">
+    <div class="ink-fig" data-fig="buddha">${figSvg('buddha')}</div>
+    <div class="ink-fig" data-fig="subhuti">${figSvg('subhuti')}</div>
+    <div class="ink-fig" data-fig="ananda">${figSvg('ananda')}</div>
+  </div>`;
+if (typeof window !== 'undefined') {
+  window.RW_detectSpeaker = detectSpeaker;
+  window.RW_figuresForTurns = figuresForTurns;
+  window.RW_speakerAmbiguous = speakerAmbiguous;
+}
+
 const DEFAULT_FORMULAS = ['於汝意云何', '於意云何', '所以者何', '何以故'];
 // ---------- smart breaking (Kelvin 2026-11-30: keep the large size; break a phrase that cannot fit at a sensible point) ----------
 // inside[p] is true when a cut before glyph p would fall inside a protected term (or a run of numerals).
@@ -287,14 +529,14 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
 
   // ---------- the stage ----------
   const stage = document.createElement('section');
-  stage.className = 'ink'; stage.id = 'dlgStage'; stage.setAttribute('lang', 'zh-Hant'); stage.setAttribute('aria-label', '對話 Dialogue'); stage.tabIndex = -1;
+  stage.className = 'ink'; stage.id = 'dlgStage'; stage.setAttribute('lang', 'zh-Hant'); stage.setAttribute('aria-label', t('dialogueStage')); stage.tabIndex = -1;
   stage.dataset.vert = st.dlgVert === false ? '0' : '1';
   stage.innerHTML = `<div class="ink-bg" aria-hidden="true"><i class="ink-cloud ink-cloud-a"></i><i class="ink-cloud ink-cloud-b"></i></div>
     <div class="ink-field" id="inkField"></div>
-    <button type="button" class="ink-lotus" id="inkLotus" hidden aria-label="蓮花進度 已完成 0/32 品" title="蓮花進度"></button>
-    <p class="ink-lotus-tip" id="inkLotusTip" hidden role="status">已完成 0/32 品</p>
+    <button type="button" class="ink-lotus" id="inkLotus" hidden aria-label="${t('lotusAria', { n: 0 })}" title="${t('lotusProgress')}"></button>
+    <p class="ink-lotus-tip" id="inkLotusTip" hidden role="status">${t('lotusDone', { n: 0 })}</p>
     <div class="ink-lotus-finale" id="inkLotusFinale" hidden></div>
-    <p class="ink-hint" id="inkHint" aria-hidden="true"><span class="ink-hint-phone">左／中 下一頁 · 右 上一頁</span><span class="ink-hint-desk">輕點繼續 · Tap, Space or → · ← back · P plays</span></p>
+    <p class="ink-hint" id="inkHint" aria-hidden="true"><span class="ink-hint-phone">${t('hintPhone')}</span><span class="ink-hint-desk">${t('hintDesk')}</span></p>
     <div class="ink-edges" aria-hidden="true"><span class="ink-edge ink-edge-next">‹</span><span class="ink-edge ink-edge-prev">›</span></div>
     <div class="ink-scrub" id="inkScrub">
       <p class="ink-scrub-lab" id="inkScrubLab" hidden></p>
@@ -307,27 +549,34 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       </div>
     </div>
     <div class="ink-playbar" id="inkPlaybar">
-      <button type="button" class="ink-playbtn" data-a="play" aria-pressed="false" aria-label="自動播放 Auto-play" title="自動播放 Auto-play">${ico.play}</button>
-      <button type="button" class="ink-speedbtn" data-a="speed" aria-label="速度 Speed: normal" title="速度 Speed">中</button>
+      <button type="button" class="ink-playbtn" data-a="play" aria-pressed="false" aria-label="${t('autoplay')}" title="${t('autoplay')}">${ico.play}</button>
+      <button type="button" class="ink-speedbtn" data-a="speed" aria-label="${t('speedOf', { sp: t('speedNormal') })}" title="${t('speed')}">${t('speedNormal')}</button>
     </div>
     <div class="ink-tools" id="inkTools">
-      <button type="button" class="ink-dot" id="inkDot" aria-expanded="false" aria-label="Show dialogue tools 顯示工具" title="Show dialogue tools 顯示工具"></button>
-      <div class="ink-row" id="inkRow" role="toolbar" aria-label="Dialogue tools 對話工具">
-        <button type="button" class="ik ik-read" data-a="read" aria-label="閱讀 Switch to Reading" title="閱讀 Reading">閱讀</button>
-        <button type="button" class="ik" data-a="prev" aria-label="上一段 Previous (←)" title="上一段 Previous (←)">${ico.prev}</button>
-        <button type="button" class="ik ik-play" data-a="play" aria-pressed="false" aria-label="自動播放 Auto-play" title="自動播放 Auto-play (P)">${ico.play}</button>
-        <button type="button" class="ik ik-speed" data-a="speed" aria-label="" title="速度 Speed"></button>
-        <button type="button" class="ik ik-vert" data-a="vert" aria-pressed="true" aria-label="直排 / 橫排 Vertical or horizontal" title="直排 / 橫排"></button>
-        <button type="button" class="ik ik-toc" data-a="toc" aria-label="目錄 Contents" title="目錄 Contents">目錄</button>
-        <button type="button" class="ik" data-a="restart" aria-label="從頭開始 Restart" title="從頭開始 Restart">${ico.restart}</button>
-        <button type="button" class="ik fs-btn" data-a="fs" hidden aria-label="Full screen 全螢幕"></button>
-        <button type="button" class="ik ik-lotus" data-a="lotus-reset" hidden aria-label="重設蓮花進度 Reset lotus progress" title="重設蓮花進度">蓮</button>
-        <button type="button" class="ik" data-a="close" aria-label="Hide tools 收起工具" title="Hide tools 收起工具">${ico.close}</button>
+      <button type="button" class="ink-dot" id="inkDot" aria-expanded="false" aria-label="${t('showDlgTools')}" title="${t('showDlgTools')}"></button>
+      <div class="ink-row" id="inkRow" role="toolbar" aria-label="${t('dlgTools')}">
+        <button type="button" class="ik ik-read" data-a="read" aria-label="${t('switchToReading')}" title="${t('reading')}">${t('reading')}</button>
+        <button type="button" class="ik" data-a="prev" aria-label="${t('previousPass')} (←)" title="${t('previousPass')} (←)">${ico.prev}</button>
+        <button type="button" class="ik ik-play" data-a="play" aria-pressed="false" aria-label="${t('autoplay')}" title="${t('autoplay')} (P)">${ico.play}</button>
+        <button type="button" class="ik ik-speed" data-a="speed" aria-label="${t('speed')}" title="${t('speed')}"></button>
+        <button type="button" class="ik ik-vert" data-a="vert" aria-pressed="true" aria-label="${t('vertical')} / ${t('horizontal')}" title="${t('vertical')} / ${t('horizontal')}"></button>
+        <button type="button" class="ik ik-toc" data-a="toc" aria-label="${t('contents')}" title="${t('contents')}">${t('contents')}</button>
+        <button type="button" class="ik" data-a="restart" aria-label="${t('restart')}" title="${t('restart')}">${ico.restart}</button>
+        <button type="button" class="ik fs-btn" data-a="fs" hidden aria-label="${t('fullscreen')}"></button>
+        <button type="button" class="ik ik-lotus" data-a="lotus-reset" hidden aria-label="${t('resetLotus')}" title="${t('resetLotus')}">蓮</button>
+        <button type="button" class="ik" data-a="close" aria-label="${t('hideTools')}" title="${t('hideTools')}">${ico.close}</button>
       </div>
     </div>
-    <div class="ink-toc" id="inkToc" hidden role="dialog" aria-label="目錄 Contents"><button type="button" class="ik ink-toc-x" id="inkTocX" aria-label="Close contents 關閉目錄">✕</button><ol id="inkTocList"></ol></div>
+    <div class="ink-toc" id="inkToc" hidden role="dialog" aria-label="${t('contents')}"><button type="button" class="ik ink-toc-x" id="inkTocX" aria-label="${t('closeContents')}">✕</button><ol id="inkTocList"></ol></div>
     <p class="sr-only" id="dlgLive" aria-live="polite"></p>`;
   R.root.appendChild(stage);
+  if (dlgConfig(R.id).speakerFigures) {
+    stage.classList.add('has-speakers');
+    const bg = stage.querySelector('.ink-bg');
+    bg.insertAdjacentHTML('afterend', speakersMarkup());
+  }
+  const spkEl = $('#inkSpeakers', stage);
+  let figureMap = [];
   const field = $('#inkField', stage), hint = $('#inkHint', stage), prog = $('#inkProg', stage), live = $('#dlgLive', stage);
   const tools = $('#inkTools', stage), tocEl = $('#inkToc', stage);
   const lotusBtn = $('#inkLotus', stage), lotusTip = $('#inkLotusTip', stage), lotusFinaleEl = $('#inkLotusFinale', stage);
@@ -427,10 +676,10 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       }
     });
     const n = lotusState.done.size;
-    const label = `蓮花進度 已完成 ${n}/32 品`;
+    const label = t('lotusAria', { n });
     lotusBtn.setAttribute('aria-label', label);
     lotusBtn.setAttribute('title', label);
-    lotusTip.textContent = `已完成 ${n}/32 品`;
+    lotusTip.textContent = t('lotusDone', { n });
     stage.classList.toggle('lotus-full', n === 32);
   };
   const endFinale = () => {
@@ -489,7 +738,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     tLotusTip = setTimeout(() => { lotusTip.hidden = true; }, 2400);
   };
   const resetLotus = ({ confirm: ask = true } = {}) => {
-    if (ask && !window.confirm('重設蓮花進度？')) return false;
+    if (ask && !window.confirm(t('resetLotusConfirm'))) return false; // 重設蓮花進度？
     lotusState.done.clear();
     lotusState.finale = false;
     persistLotus();
@@ -497,7 +746,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     hideLotusTip();
     paintLotus();
     try { document.dispatchEvent(new CustomEvent('rw:lotus-reset', { detail: { id: R.id } })); } catch (_) {}
-    announce('已重設蓮花進度');
+    announce(t('lotusResetToast'));
     return true;
   };
   const notePin = (i, how) => {
@@ -1324,6 +1573,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     }
     turns = next;
     N = turns.length;
+    figureMap = spkEl ? figuresForTurns(R.id, turns) : [];
     refreshLotusRanges();
     buildScrubTicks();
     pageVert = stage.dataset.vert || '';
@@ -1367,6 +1617,25 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     }).catch(() => {});
   };
   const releaseWake = () => { const l = wakeLock; wakeLock = null; try { l?.release(); } catch {} };
+  function paintSpeakers() {
+    if (!spkEl) return;
+    if (!figureMap.length && turns.length) figureMap = figuresForTurns(R.id, turns);
+    const fig = idx < 0 ? FIG_NONE : (figureMap[idx] || FIG_NONE);
+    // 須菩提↔佛 dialogue: large 佛 + small 須菩提; 阿難 narration: large 佛 + small 阿難.
+    const mode = fig === FIG_ANANDA ? 'ananda' : (fig === FIG_BUDDHA || fig === FIG_SUBHUTI) ? 'dialogue' : 'none';
+    spkEl.dataset.figure = fig;
+    spkEl.dataset.mode = mode;
+    stage.dataset.figure = fig;
+    stage.dataset.spkMode = mode;
+    for (const n of spkEl.querySelectorAll('.ink-fig')) {
+      // space2: 阿難 narration still shows the large background 佛 gazing down at him
+      const shown = mode === 'ananda' ? (n.dataset.fig === FIG_ANANDA || n.dataset.fig === FIG_BUDDHA)
+        : mode === 'dialogue' ? (n.dataset.fig === FIG_BUDDHA || n.dataset.fig === FIG_SUBHUTI)
+        : false;
+      n.classList.toggle('is-in', shown);
+      n.classList.toggle('is-on', shown && n.dataset.fig === fig);
+    }
+  }
   function mount(i, how) {
     clearTimeout(tWrite); clearTimeout(tHold); clearTimeout(tOut); pendingNext = null;
     if (needsPaginate()) i = paginateToFit(i);
@@ -1379,11 +1648,15 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     el.style.setProperty('--step', stepMs() + 'ms');
     if (how === 'write' && !reduced()) {
       el.classList.add('writing'); phase = 'writing';
-      tWrite = setTimeout(() => finish(), writeMs(el));
     } else {
-      el.classList.add('done', (how === 'instant' || how === 'scrub') ? 'instant' : 'fade'); phase = 'held'; held();
+      el.classList.add('done', (how === 'instant' || how === 'scrub') ? 'instant' : 'fade'); phase = 'held';
     }
-    paint(); savePos();
+    paint(); paintSpeakers();
+    // Arm figure strokes before starting the write clock, so they share the same duration and finish together.
+    syncFigAnim(how, el);
+    if (how === 'write' && !reduced()) tWrite = setTimeout(() => finish(), writeMs(el));
+    else held();
+    savePos();
     if (how !== 'scrub') notePin(i, how);
     try {
       document.dispatchEvent(new CustomEvent('rw:dlg-page', { detail: { id: R.id, i, how, playing } }));
@@ -1395,6 +1668,55 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     clearTimeout(tWrite);
     const el = cur(); if (!el) return;
     el.classList.remove('writing'); el.classList.add('done'); phase = 'held'; held(); paint();
+    syncFigAnim('done', el);
+  }
+  // Figure strokes share the calligraphy's start and duration (writeMs), then wash + lighting fade in.
+  function armFigStrokes(root, ms) {
+    const figs = root.querySelectorAll('.ink-fig.is-in');
+    figs.forEach(fig => {
+      const paths = [...fig.querySelectorAll('.fig-draw')];
+      if (!(ms && ms > 0)) {
+        paths.forEach(path => {
+          path.getAnimations().forEach(a => a.cancel());
+          path.style.strokeDasharray = 'none';
+          path.style.strokeDashoffset = '0';
+        });
+        return;
+      }
+      const lens = paths.map(p => p.getTotalLength());
+      const total = lens.reduce((a, b) => a + b, 0) || 1;
+      let acc = 0;
+      paths.forEach((path, i) => {
+        const len = lens[i];
+        path.getAnimations().forEach(a => a.cancel());
+        path.style.strokeDasharray = String(len);
+        path.style.strokeDashoffset = String(len);
+        if (ms && ms > 0 && len > 0) {
+          path.animate(
+            [{ strokeDashoffset: String(len) }, { strokeDashoffset: '0' }],
+            { duration: (len / total) * ms, delay: (acc / total) * ms, easing: 'linear', fill: 'forwards' }
+          );
+        } else {
+          path.style.strokeDashoffset = '0';
+        }
+        acc += len;
+      });
+    });
+  }
+  function syncFigAnim(how, el) {
+    if (!spkEl) return;
+    spkEl.querySelectorAll('.fig-draw').forEach(path => path.getAnimations().forEach(a => a.cancel()));
+    spkEl.classList.remove('is-writing', 'is-drawn');
+    const writing = how === 'write' && !reduced() && el && el.classList.contains('writing');
+    if (writing) {
+      const ms = writeMs(el);
+      spkEl.style.setProperty('--fig-draw-ms', ms + 'ms');
+      spkEl.classList.add('is-writing');
+      armFigStrokes(spkEl, ms);
+    } else {
+      spkEl.classList.add('is-drawn');
+      armFigStrokes(spkEl, 0);
+    }
   }
   function held() {
     clearTimeout(tHold);
@@ -1427,7 +1749,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     if (idx >= N - 1 && phase !== 'out') mount(-1, 'write');
     playing = true; requestWake(); paint(); if (phase === 'held') held();
     try { document.dispatchEvent(new CustomEvent('rw:dlg-play', { detail: { playing: true } })); } catch (_) {}
-    announce('自動播放 Auto-play on');
+    announce(t('autoplayOn'));
   }
   function pause() { playing = false; clearTimeout(tHold); releaseWake(); paint();
     try { document.dispatchEvent(new CustomEvent('rw:dlg-play', { detail: { playing: false } })); } catch (_) {}
@@ -1439,16 +1761,17 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     const sp = SPEEDS[speedI];
     $$('[data-a="play"]', stage).forEach(pl => {
       pl.setAttribute('aria-pressed', String(playing));
-      const lab = playing ? '暫停 Pause auto-play' : '自動播放 Auto-play';
+      const lab = playing ? t('pauseAutoplay') : t('autoplay');
       pl.title = lab; pl.setAttribute('aria-label', lab);
     });
     $$('[data-a="speed"]', stage).forEach(sb => {
-      sb.textContent = sp.t;
-      const lab = `速度 Speed: ${sp.en}`;
+      const spLab = t(sp.t === '慢' ? 'speedSlow' : sp.t === '快' ? 'speedFast' : 'speedNormal');
+      sb.textContent = spLab;
+      const lab = t('speedOf', { sp: spLab });
       sb.setAttribute('aria-label', lab); sb.title = lab;
     });
-    const vb = btn('vert'), v = stage.dataset.vert === '1'; vb.textContent = v ? '直' : '橫'; vb.setAttribute('aria-pressed', String(v)); vb.title = v ? '直排 Vertical · 點擊改橫排' : '橫排 Horizontal · 點擊改直排';
-    $('#inkDot', stage).setAttribute('aria-label', `Show dialogue tools 顯示工具 (${idx + 1} / ${N})`);
+    const vb = btn('vert'), v = stage.dataset.vert === '1'; vb.textContent = v ? t('vertShort') : t('horizShort'); vb.setAttribute('aria-pressed', String(v)); vb.title = v ? t('vertClickHoriz') : t('horizClickVert');
+    $('#inkDot', stage).setAttribute('aria-label', `${t('showDlgTools')} (${idx + 1} / ${N})`);
     stage.classList.toggle('is-playing', playing);
     paintScrub();
     R.markToc?.();
@@ -1475,7 +1798,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   const act = {
     read: () => R.setMode('read'), prev: () => prev(), restart: () => restart(),
     play: () => (playing ? pause() : play()),
-    speed: () => { speedI = (speedI + 1) % SPEEDS.length; st.dlgSpeed = SPEEDS[speedI].k; store.save(); const e = cur(); if (e) e.style.setProperty('--step', stepMs() + 'ms'); paint(); if (playing && phase === 'held') held(); },
+    speed: () => { speedI = (speedI + 1) % SPEEDS.length; st.dlgSpeed = SPEEDS[speedI].k; store.save(); const e = cur(); if (e) { e.style.setProperty('--step', stepMs() + 'ms'); if (spkEl && phase === 'writing') spkEl.style.setProperty('--fig-draw-ms', writeMs(e) + 'ms'); } paint(); if (playing && phase === 'held') held(); },
     vert: () => { stage.dataset.vert = stage.dataset.vert === '1' ? '0' : '1'; st.dlgVert = stage.dataset.vert === '1'; store.save(); mount(paginateToFit(idx), 'instant'); paint(); },
     toc: () => toc(true), fs: () => fs.toggle(), close: () => peek(false),
     'lotus-reset': () => resetLotus(),
@@ -1538,7 +1861,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   };
   if (scrubEl) {
     scrubEl.setAttribute('role', 'slider');
-    scrubEl.setAttribute('aria-label', '進度 Progress');
+    scrubEl.setAttribute('aria-label', t('progress'));
     scrubEl.setAttribute('aria-valuemin', '0');
   }
   const onScrubPtr = e => {
@@ -1637,7 +1960,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   R.gotoToc = e => { if (R.mode !== 'dlg') return baseGoto(e); R.dlgGoto(num(e.anchor)); if (innerWidth < 860) R.closePanel(); };
   R.fitVertical = () => {
     if (R.mode !== 'dlg') return baseFit && baseFit();
-    $$('#fontUp, #landPop [data-size="1"]').forEach(b => { b.removeAttribute('aria-disabled'); b.title = 'Larger text'; });
+    $$('#fontUp, #landPop [data-size="1"]').forEach(b => { b.removeAttribute('aria-disabled'); b.title = t('largerText'); });
   };
 
   // ---------- 閱讀 Reading ⇄ 對話 Dialogue ----------
@@ -1645,9 +1968,9 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     const dlg = R.mode === 'dlg';
     $$('#modeSeg button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.m === 'dlg') === dlg)));
     const mb = $('#modeBtn');
-    if (mb) { mb.textContent = dlg ? '閱讀' : '對話'; const l = dlg ? '切換到閱讀 Switch to Reading' : '切換到對話 Switch to Dialogue'; mb.setAttribute('aria-label', l); mb.title = l; }
+    if (mb) { if (dlg) mb.textContent = t('reading'); else mb.innerHTML = inkLabelHTML(); const l = dlg ? t('switchToReading') : t('switchToDialogue'); mb.setAttribute('aria-label', l); mb.title = l; }
     const tm = $('#tabMode');
-    if (tm) { tm.setAttribute('aria-pressed', String(dlg)); const l = dlg ? '切換到閱讀 Switch to Reading' : '切換到對話 Switch to Dialogue'; tm.setAttribute('aria-label', l); tm.title = l; }
+    if (tm) { tm.setAttribute('aria-pressed', String(dlg)); const l = dlg ? t('switchToReading') : t('switchToDialogue'); tm.setAttribute('aria-label', l); tm.title = l; }
   };
   R.setMode = (m, { remember = true, silent = false } = {}) => {
     if (m === R.mode) return;
@@ -1689,7 +2012,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
         R.edge && R.edge(); R.markToc?.();
       });
     }
-    if (!silent) announce(dlg ? '對話模式 Dialogue mode' : '閱讀模式 Reading mode');
+    if (!silent) announce(dlg ? t('dialogueMode') : t('readingMode'));
   };
   $$('#modeSeg button').forEach(b => b.onclick = () => R.setMode(b.dataset.m));
   $('#modeBtn')?.addEventListener('click', () => R.setMode(R.mode === 'dlg' ? 'read' : 'dlg'));
@@ -1699,10 +2022,11 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
 
   // state for tests / debugging
   R.dlg = { next, prev, play, pause, restart, goto: R.dlgGoto, finish,
+    get figure() { return idx < 0 ? FIG_NONE : (figureMap[idx] || FIG_NONE); }, detectSpeaker, figures: () => figureMap.slice(),
     show: i => { pause(); mount(i, 'instant'); },
     open: (i, how) => { pause(); mount(i, how || 'fade'); },
     get shown() { return idx + 1; }, get idx() { return idx; }, get total() { return N; }, get playing() { return playing; }, get phase() { return phase; },
-    get speed() { return SPEEDS[speedI].t; }, holdMs,
+    get speed() { return SPEEDS[speedI].t; }, holdMs, writeMs: () => { const e = cur(); return e ? writeMs(e) : 0; },
     scrubTo: i => { pause(); jumpScrub(i); }, revealScrub,
     sideNav, get turns() { return turns; }, paginate: () => paginateToFit(idx),
     lotus: {

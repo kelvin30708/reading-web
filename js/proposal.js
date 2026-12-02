@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 /* Round 3 proposal. Event-driven. No setInterval. No sutra text changes. No seals. */
 const VARIANT = 'playful';
 const R3 = {
@@ -90,7 +91,7 @@ function paintMoon(p, { animate = true, glow = false } = {}) {
     el._p = v;
     el.innerHTML = moonSvg(v);
     const pin = currentRange(window.RW?.reader?.dlg?.idx);
-    el.setAttribute('aria-label', pin ? `月相 本分進度 ${Math.round(v * 100)}%` : '月相');
+    el.setAttribute('aria-label', pin ? t('pinProgress', { n: Math.round(v * 100) }) : t('moon'));
   };
   cancelAnimationFrame(moonAnim);
   if (!animate || reduced() || Math.abs(target - from) < 0.001) {
@@ -487,15 +488,15 @@ async function openImpression(text, title, opener) {
     root.className = 'impression';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', '留一幀');
+    root.setAttribute('aria-label', t('keepFrame'));
     root.innerHTML = `<div class="impression-sheet">
       <div class="im-body"></div>
       <div class="im-meta"></div>
       <i class="im-corner" aria-hidden="true"></i>
       <div class="impression-actions">
-        <button type="button" class="im-share" aria-label="分享">${SHARE_ICON}</button>
-        <button type="button" class="im-save" aria-label="下載">${SAVE_ICON}</button>
-        <button type="button" class="im-close" aria-label="關閉">${CLOSE_ICON}</button>
+        <button type="button" class="im-share" aria-label="${t('share')}">${SHARE_ICON}</button>
+        <button type="button" class="im-save" aria-label="${t('download')}">${SAVE_ICON}</button>
+        <button type="button" class="im-close" aria-label="${t('close')}">${CLOSE_ICON}</button>
       </div>
     </div>`;
     document.body.appendChild(root);
@@ -574,8 +575,8 @@ function ensureKeep() {
   keepBtn = document.createElement('button');
   keepBtn.type = 'button';
   keepBtn.className = 'keep-frame-btn';
-  keepBtn.setAttribute('aria-label', '留一幀');
-  keepBtn.title = '留一幀';
+  keepBtn.setAttribute('aria-label', t('keepFrame'));
+  keepBtn.title = t('keepFrame');
   keepBtn.innerHTML = FRAME_ICON;
   keepBtn.addEventListener('click', () => openImpression(undefined, undefined, keepBtn));
   document.body.appendChild(keepBtn);
@@ -795,7 +796,7 @@ function updateFabCount(opts = {}) {
   const next = n ? String(n) : '';
   const changed = mark.textContent !== next;
   mark.textContent = next;
-  fab.setAttribute('aria-label', `箋匣 已得 ${n} 品 共 32 品`);
+  fab.setAttribute('aria-label', t('slipBoxAria', { n }));
   if (opts.tick && changed && n && R3.fabTick && !reduced()) {
     mark.classList.remove('is-tick');
     void mark.offsetWidth;
@@ -831,7 +832,7 @@ function fillSlipGrid(grid) {
     b.disabled = !on;
     const s = on ? slipText(pin) : null;
     b.textContent = on && s ? stripPunct(s.title || '') : '';
-    b.setAttribute('aria-label', on && s ? `詩箋 第${pin}品 ${stripPunct(s.title)}` : `第${pin}品 未得`);
+    b.setAttribute('aria-label', on && s ? t('slipAria', { n: pin, title: stripPunct(s.title) }) : t('slipLocked', { n: pin }));
   });
 }
 function openJianSheet() {
@@ -842,10 +843,10 @@ function openJianSheet() {
     root.className = 'jian-sheet';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', '箋匣');
+    root.setAttribute('aria-label', t('slipBox'));
     root.innerHTML = `<div class="jian-sheet-panel">
       <div class="jian-sheet-grid"></div>
-      <button type="button" class="jian-sheet-close" aria-label="關閉">${CLOSE_ICON}</button>
+      <button type="button" class="jian-sheet-close" aria-label="${t('close')}">${CLOSE_ICON}</button>
     </div>`;
     document.body.appendChild(root);
     root.addEventListener('click', ev => { if (ev.target === root) closeJianSheet(); });
@@ -888,7 +889,7 @@ function ensureJianFab() {
     fab = document.createElement('button');
     fab.type = 'button';
     fab.className = 'jian-fab';
-    fab.setAttribute('aria-label', '箋匣 已得 0 品 共 32 品');
+    fab.setAttribute('aria-label', t('slipBoxAria', { n: 0 }));
     fab.innerHTML = JIAN_ICON;
     fab.addEventListener('click', ev => {
       ev.stopPropagation();
@@ -991,3 +992,35 @@ window.__proposalShichen = on => {
   try { localStorage.setItem('readingweb:proposal-shichen', on ? '1' : '0'); } catch {}
   applyShichen(!!on);
 };
+
+function applyProposalChrome() {
+  const keep = document.querySelector('.keep-frame-btn');
+  if (keep) { keep.setAttribute('aria-label', t('keepFrame')); keep.title = t('keepFrame'); }
+  const moon = document.querySelector('.ink-moon');
+  if (moon) {
+    const pin = typeof currentRange === 'function' ? currentRange(window.RW?.reader?.dlg?.idx) : null;
+    const v = Math.round((moon._p ?? 0) * 100);
+    moon.setAttribute('aria-label', pin ? t('pinProgress', { n: v }) : t('moon'));
+  }
+  const fab = document.querySelector('.jian-fab');
+  if (fab && typeof updateFabCount === 'function') updateFabCount();
+  const sheet = document.querySelector('.jian-sheet');
+  if (sheet) {
+    sheet.setAttribute('aria-label', t('slipBox'));
+    const close = sheet.querySelector('.jian-sheet-close');
+    if (close) close.setAttribute('aria-label', t('close'));
+    const grid = sheet.querySelector('.jian-sheet-grid');
+    if (grid && typeof fillSlipGrid === 'function') fillSlipGrid(grid);
+  }
+  const impression = document.querySelector('.impression');
+  if (impression) {
+    impression.setAttribute('aria-label', t('keepFrame'));
+    const share = impression.querySelector('.im-share');
+    const save = impression.querySelector('.im-save');
+    const close = impression.querySelector('.im-close');
+    if (share) share.setAttribute('aria-label', t('share'));
+    if (save) save.setAttribute('aria-label', t('download'));
+    if (close) close.setAttribute('aria-label', t('close'));
+  }
+}
+document.addEventListener('rw:ui-lang', applyProposalChrome);

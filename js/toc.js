@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // 目錄 Contents: section list for built-in texts, the PDF outline for PDFs (or headings detected from the text layer).
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // 藥師經 (T0450) has no headings in the text; these are the traditional landmarks, keyed by paragraph.
@@ -84,8 +85,8 @@ export async function pdfDetect(pdf, onProgress, isDead) {
 
 export function renderTocList(el, entries, { auto, landmark, empty }) {
   if (!entries) { el.innerHTML = `<p class="hint toc-note">${empty}</p>`; return; }
-  if (!entries.length) { el.innerHTML = `<div class="empty-state"><p lang="zh-Hant">沒有找到目錄</p><p>No contents found in this document.</p></div>`; return; }
-  el.innerHTML = (auto ? `<p class="hint toc-note">自動偵測 · Auto-detected from headings in the text</p>` : landmark ? (entries[0]?.editorial ? `<p class="hint toc-note">段落標記 · Reading markers added for this app (the text has no headings)</p>` : `<p class="hint toc-note">段落標記 · Traditional landmarks (the text has no headings)</p>`) : '') +
+  if (!entries.length) { el.innerHTML = `<div class="empty-state"><p>${t('tocEmpty')}</p></div>`; return; }
+  el.innerHTML = (auto ? `<p class="hint toc-note">${t('tocAuto')}</p>` : landmark ? (entries[0]?.editorial ? `<p class="hint toc-note">${t('tocEditorial')}</p>` : `<p class="hint toc-note">${t('tocLandmark')}</p>`) : '') +
     `<ol class="toc" role="list">${entries.map((e, i) => `<li style="--lvl:${e.level || 0}"><button type="button" class="toc-item" data-i="${i}"${e.page == null && e.anchor == null ? ' disabled' : ''}>
       <span class="toc-l">${esc(e.label)}</span>${e.sub ? `<span class="toc-s">${esc(e.sub)}</span>` : ''}${e.page != null ? `<span class="toc-p">${e.page}</span>` : ''}</button></li>`).join('')}</ol>`;
 }

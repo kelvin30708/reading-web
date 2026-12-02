@@ -7,6 +7,8 @@
 @font-face{font-family:"Noto Serif Tibetan";src:url(../vendor/fonts/NotoSerifTibetan-subset.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Kaisei Decol";src:url(../vendor/fonts/KaiseiDecol-400-library-subset.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Kaisei Decol";src:url(../vendor/fonts/KaiseiDecol-500-library-subset.woff2) format("woff2");font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:"Cormorant Garamond";src:url(../vendor/fonts/CormorantGaramond-600-library-subset.woff2) format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"RW Brush UI";src:url(../vendor/fonts/RWBrush-ui-subset.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
 :root{--top:60px;
   /* paper & ink */
   --bg:#F7F4EE;        /* washi */
@@ -39,6 +41,7 @@
      per character to Latin Noto Serif, then to the system CJK serif, so typed notes and PDFs still render. */
   --font-read:"Noto Serif","Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Noto Serif TC Sutra","Noto Serif CJK TC","Source Han Serif TC","Songti TC","PMingLiU",serif;
   --font-ui:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"PingFang TC","Microsoft JhengHei",sans-serif;
+  --font-en-display:"Cormorant Garamond","Times New Roman","Times","Liberation Serif",serif;
   --font-zh:"Noto Serif TC Sutra","Noto Serif","Noto Serif TC","Noto Serif CJK TC","Source Han Serif TC","Songti TC","PMingLiU","MingLiU",serif;
   --font-bo:"Noto Serif Tibetan","Jomolhari","Noto Serif Tibetan UI","Microsoft Himalaya","Kailasa","DDC Uchen",serif;
   /* P7 UI type scale (reading sizes stay on --fs) */
@@ -91,7 +94,6 @@ button{font:inherit;color:inherit}
 .logo{display:grid;place-items:center;width:30px;height:30px;border-radius:4px;background:var(--shu);color:#FBF6EE;font-family:"Kaisei Decol",var(--font-zh);font-size:var(--fs-md);font-weight:500;line-height:1;font-synthesis:none}
 [data-theme=dark] .logo{color:#15171C}
 .brand-text{font-size:var(--fs-base)}
-.brand small{color:var(--muted);font-weight:400;margin-left:6px;font-family:var(--font-zh);letter-spacing:.12em;font-size:var(--fs-xs)}
 .nav{display:flex;gap:2px;margin-left:10px}
 .nav a{position:relative;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:var(--tap);padding:0 12px;text-decoration:none;color:var(--muted);font-weight:500;font-size:var(--fs-base);transition:color var(--dur) var(--ease)}
 .nav a:hover{color:var(--ink)}
@@ -102,6 +104,13 @@ button{font:inherit;color:inherit}
 .tools{margin-left:auto;display:flex;gap:4px}
 .icon-btn{display:inline-grid;place-items:center;border:1px solid transparent;background:transparent;border-radius:var(--radius);height:var(--tap);min-width:var(--tap);padding:0 8px;cursor:pointer;color:var(--ink-soft);font-size:var(--fs-sm);transition:background-color var(--dur) var(--ease),border-color var(--dur) var(--ease)}
 .icon-btn:hover{background:var(--accent-soft);border-color:var(--line)}
+.lang-btn{display:inline-flex;align-items:center;justify-content:center;gap:0;font-family:var(--font-ui);font-weight:600;font-size:11px;letter-spacing:.02em;min-width:44px;padding:0 5px;line-height:1}
+.lang-btn .lang-zh{font-family:var(--font-zh);font-weight:500}
+.lang-btn .lang-slash{opacity:.45;font-weight:400;padding:0 1px}
+[data-ui-lang=zh] .lang-btn .lang-en,
+[data-ui-lang=en] .lang-btn .lang-zh{opacity:.4;font-weight:400}
+[data-ui-lang=zh] .lang-btn .lang-zh,
+[data-ui-lang=en] .lang-btn .lang-en{opacity:1;color:var(--ink)}
 main{outline:none}
 
 /* ---------- buttons ---------- */
@@ -123,17 +132,17 @@ main{outline:none}
 
 /* ---------- library ---------- */
 .wrap{max-width:1080px;margin:0 auto;padding:56px 28px 96px}
-.hero{margin-bottom:40px}
-.hero h1{font-family:var(--font-zh);font-weight:400;font-size:clamp(1.8667rem,4vw,2.6667rem);letter-spacing:.04em;line-height:1.3;margin:0 0 14px}
+.hero{margin-bottom:28px}
+.hero h1{font-family:var(--font-zh);font-weight:400;font-size:clamp(1.8667rem,4vw,2.6667rem);letter-spacing:.04em;line-height:1.3;margin:0;color:var(--ink)}
 .hero h1 span[lang="zh-Hant"]{font-family:"Kaisei Decol",var(--font-zh);font-weight:400;white-space:nowrap;font-synthesis:none}
-.hero p{color:var(--muted);margin:0;max-width:58ch;line-height:1.85;font-size:var(--fs-base)}
+html[lang="en"] .hero h1{font-family:var(--font-en-display);font-weight:600;letter-spacing:.02em;font-synthesis:none}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}
-.card{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-lg);padding:26px 24px 20px;display:flex;flex-direction:column;gap:10px;min-height:210px;
+.card{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-lg);padding:22px 24px 20px;display:flex;flex-direction:column;gap:10px;min-height:210px;
   transition:border-color var(--dur) var(--ease),transform var(--dur) var(--ease),box-shadow var(--dur) var(--ease)}
 .card:hover{border-color:var(--line-strong);box-shadow:var(--shadow);transform:translateY(-1px)}
 .card::before{content:"";position:absolute;left:24px;top:0;width:28px;height:2px;background:var(--c,var(--line-strong))}
 .card .tag{font-size:var(--fs-2xs);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:500}
-.card h2{margin:2px 0 0;font-family:var(--font-zh);font-size:var(--fs-lg);font-weight:400;line-height:1.45;letter-spacing:.03em}
+.card h2{margin:0;font-family:var(--font-zh);font-size:var(--fs-lg);font-weight:400;line-height:1.45;letter-spacing:.03em}
 .card p{margin:0;color:var(--muted);font-size:var(--fs-sm);line-height:1.7}
 .card .actions{margin-top:auto;padding-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .card .stats{font-size:var(--fs-xs);color:var(--muted);letter-spacing:.02em}
@@ -307,7 +316,8 @@ select.field{padding-right:28px}
 
 /* ---------- flashcards ---------- */
 .deck-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:24px}
-.deck-head h1{font-family:var(--font-zh);font-weight:400;letter-spacing:.04em;margin:0;flex:1;min-width:200px;font-size:clamp(1.6rem,3.4vw,2.1333rem)}
+.deck-head h1{font-family:var(--font-zh);font-weight:400;letter-spacing:.04em;margin:0;flex:1;min-width:200px;font-size:clamp(1.6rem,3.4vw,2.1333rem);font-synthesis:none}
+html[lang="en"] .deck-head h1{font-family:var(--font-en-display);font-weight:600;letter-spacing:.02em}
 .boxes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:8px 0 32px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--paper);overflow:hidden}
 .boxes div{padding:16px 16px 14px;font-size:var(--fs-xs);color:var(--muted);letter-spacing:.02em;line-height:1.5;border-left:1px solid var(--line)}
 .boxes div:first-child{border-left:0}
@@ -351,7 +361,6 @@ table.cards tr:hover td{background:var(--accent-soft);cursor:pointer}
   .reader:not(.panel-closed) .panel{transform:none}
   .panel-head{padding:10px 16px 8px}
   .only-mobile{display:inline-flex}
-  .brand-text small{display:none}
   .doc{padding:36px 22px 40vh}
   .doc.vertical{height:calc(100dvh - var(--top) - 53px);padding:28px 20px 56px}
   .nav{margin-left:0}
@@ -367,8 +376,11 @@ table.cards tr:hover td{background:var(--accent-soft);cursor:pointer}
   .brand-text{display:none}
   .tools{gap:0}
   .hero h1{font-size:1.8667rem}
+  .nav a{padding:0 8px}
+  .nav a.on::after{left:8px;right:8px}
+  .lang-btn{min-width:40px;padding:0 3px;font-size:10px}
   .grid{gap:14px}
-  .card{min-height:0;padding:22px 20px 18px}
+  .card{min-height:0;padding:20px 20px 18px}
   .grade .btn{min-width:0;flex:1}
   .face{padding:32px 24px}
 }
@@ -543,8 +555,6 @@ table.cards tr:hover td{background:var(--accent-soft);cursor:pointer}
 /* M6 toast with Undo / action */
 .toast.show.has-action{pointer-events:auto}
 .toast button{margin-left:12px;border:0;background:none;color:#9DB4D3;font-weight:600;min-height:32px;cursor:pointer;font-size:var(--fs-sm)}
-.selbar .tb-label{display:inline}
-.selbar.docked .tb-label{display:none}
 /* M7 labelled colour filter with counts */
 .filters .flabel{margin-right:4px;letter-spacing:.06em}
 .filters .sw{width:auto;min-width:var(--tap);display:inline-flex;align-items:center;gap:4px;padding:0 6px}
@@ -592,8 +602,8 @@ html,body{overflow-x:clip}
 @media (max-width:400px){
   .topbar{gap:4px;padding:0 8px}
   .nav{gap:0}
-  .nav a{padding:0 8px;font-size:var(--fs-sm)}
-  .nav a.on::after{left:8px;right:8px}
+  .nav a{padding:0 6px;font-size:var(--fs-sm)}
+  .nav a.on::after{left:6px;right:6px}
   .tools .icon-btn{min-width:40px;padding:0 4px}
   /* docked toolbar must fit 336px */
   .selbar.docked{left:8px !important;right:8px;padding:4px;gap:0}
@@ -1190,7 +1200,9 @@ html.ink-lock,html.ink-lock body{overflow:hidden;overscroll-behavior:none;height
 @keyframes ink-fade-s{from{opacity:0}to{opacity:1}}
 @keyframes ink-out-s{from{opacity:1}to{opacity:0}}
 /* library: the second button and the little tag */
-.card .tag-dlg{margin-left:6px;color:var(--shu);border-color:color-mix(in srgb,var(--shu) 45%,var(--line))}
+.card .tag-dlg{margin-left:0;color:var(--shu);border-color:color-mix(in srgb,var(--shu) 45%,var(--line));text-transform:none;letter-spacing:.06em;font-weight:400}
+.label-gyosho{font-family:"RW Brush UI","RW Brush",var(--font-zh);font-weight:400;font-style:normal;font-synthesis:none;letter-spacing:.08em;font-size:1.22em;line-height:1}
+.card .tag-dlg.label-gyosho{font-size:1.05rem;letter-spacing:.1em;line-height:1.15}
 .btn.chat-open{display:inline-flex;align-items:center;gap:6px}
 /* narrow phones: one compact mode button in the bar instead of the two-part switch (the bar is already full there) */
 .rbar .mode-btn{display:none;font-family:var(--font-zh);letter-spacing:.06em}
@@ -1205,3 +1217,88 @@ html.ink-lock,html.ink-lock body{overflow:hidden;overscroll-behavior:none;height
   .reader[data-dlg] .rbar #panelBtn .pb-long{display:none}
 }
 @media (max-width:520px){ .reader[data-dlg]:not(.mode-dlg) .rbar .title{display:none} }
+
+/* ---- speaker figures (金剛經 對話 only) ---- */
+/* Spatial composition (space2): large translucent teaching 佛 in the upper
+   background, allowed to overlap the calligraphy (behind the text). Small
+   disciple lower-right. No halo, shaft, or energy glow on 佛. */
+.ink-speakers{position:absolute;z-index:1;inset:0;display:block;
+  pointer-events:none;padding:0}
+.ink-fig{position:absolute;display:none;color:rgba(240,231,213,.92);opacity:.4;
+  transition:opacity .55s ease,filter .55s ease,color .55s ease;
+  will-change:opacity,filter}
+.ink-fig.is-in{display:block}
+.ink-fig img,.ink-fig .fig-svg{width:100%;height:100%;display:block;object-fit:contain;object-position:center bottom;pointer-events:none;
+  -webkit-user-drag:none;user-select:none}
+.ink-fig[data-fig="buddha"] img,.ink-fig[data-fig="buddha"] .fig-svg{object-position:left top}
+.ink-fig .fig-svg{overflow:visible}
+.ink-fig .fig-line-full,.ink-fig .fig-wash{opacity:0}
+.ink-speakers.is-drawn .fig-line-full,.ink-speakers.is-drawn .fig-wash,
+.ink-speakers:not(.is-writing) .fig-line-full,.ink-speakers:not(.is-writing) .fig-wash{opacity:1;transition:opacity .6s ease}
+.ink-speakers.is-writing .fig-line-full,.ink-speakers.is-writing .fig-wash{opacity:0;transition:none}
+.ink-speakers.is-writing .fig-draw{animation:fig-draw var(--fig-draw-ms,1.4s) linear both}
+@keyframes fig-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+
+/* 佛: large, upper-left, always translucent, never a glow. Aspect 1101/834 ≈ 1.32 */
+.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"],
+.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"]{
+  left:-9vw;top:calc(env(safe-area-inset-top,0px) + 20px);
+  width:min(105vw,540px);height:calc(min(105vw,540px) * 1.32);
+  opacity:.58;
+  -webkit-mask-image:linear-gradient(to bottom,#000 70%,transparent 100%);
+  mask-image:linear-gradient(to bottom,#000 70%,transparent 100%);
+  filter:none}
+.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"].is-on,
+.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"].is-on{
+  opacity:.78;filter:none}
+
+/* Disciple: small, lower-right, in front within the speakers layer */
+.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"],
+.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{
+  right:max(2px, env(safe-area-inset-right,0px));
+  bottom:calc(48px + env(safe-area-inset-bottom,0px));
+  opacity:.4;z-index:1}
+.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"]{
+  width:clamp(148px,47vw,210px);height:clamp(190px,60vw,270px)}
+.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{
+  width:clamp(160px,51vw,230px);height:clamp(206px,66vw,296px)}
+
+.ink-fig.is-on:not([data-fig="buddha"]){opacity:1;color:#f3e6d0}
+.ink-speakers.is-drawn .ink-fig.is-on:not([data-fig="buddha"]),
+.ink-speakers:not(.is-writing) .ink-fig.is-on:not([data-fig="buddha"]){
+  filter:drop-shadow(0 0 8px rgba(224,119,90,.5)) drop-shadow(0 0 18px rgba(168,68,42,.38));
+  transition:opacity .55s ease,filter .55s ease,color .55s ease}
+
+/* Calligraphy stays above 佛 so overlapping glyphs remain legible.
+   Do not grow .ink-field padding: typography (large size, unsplit protected
+   terms) must keep the same field as a stage without figures. */
+.ink.has-speakers .ink-field,
+.ink.has-speakers.has-lotus .ink-field{z-index:2}
+@media (min-width:860px){
+  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"],
+  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"]{
+    left:max(-40px, calc(50% - 560px));
+    top:calc(env(safe-area-inset-top,0px) + 28px);
+    width:min(46vw,680px,58vh);height:calc(min(46vw,680px,58vh) * 1.32)}
+  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"]{width:220px;height:282px;
+    right:max(20px, env(safe-area-inset-right,0px))}
+  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{width:240px;height:310px;
+    right:max(20px, env(safe-area-inset-right,0px))}
+}
+@media (max-height:619px){
+  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"],
+  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"]{
+    left:-6vw;top:calc(env(safe-area-inset-top,0px) + 8px);
+    width:min(70vw,320px);height:calc(min(70vw,320px) * 1.32)}
+  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"]{
+    width:110px;height:140px;bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{
+    width:120px;height:154px;bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+}
+@media (prefers-reduced-motion:reduce){
+  .ink-fig{transition:none}
+  .ink-speakers.is-writing .fig-draw{animation:none;stroke-dashoffset:0}
+  .ink-fig .fig-line-full,.ink-fig .fig-wash{opacity:1;transition:none}
+  .ink-fig.is-on:not([data-fig="buddha"]){filter:drop-shadow(0 0 8px rgba(224,119,90,.5)) drop-shadow(0 0 18px rgba(168,68,42,.38))}
+  .ink-fig[data-fig="buddha"],.ink-fig[data-fig="buddha"].is-on{filter:none}
+}

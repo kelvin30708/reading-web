@@ -1,4 +1,5 @@
 import { store, files, uid, grade, isDue, BOX_DAYS, startOfNextDay, startOfDayPlus, mergeInto } from './store.js';
+import { t, isZh, uiLang, applyChrome, toggleUiLang, sOne, inkLabelHTML } from './i18n.js';
 import { rangeToParts, partsText, paint, containerText, sentenceAround, tidyCJK, healForContainer } from './anchor.js';
 import { setupTapSelect } from './tapselect.js';
 import { textToc, pdfOutline, pdfDetect, renderTocList } from './toc.js';
@@ -31,7 +32,7 @@ const exitFullscreen = () => {
 };
 const syncFullscreenBtns = () => {
   const on = isFullscreen();
-  const lbl = on ? 'Exit full screen 結束全螢幕' : 'Full screen 全螢幕';
+  const lbl = on ? t('exitFullscreen') : t('fullscreen');
   const ok = canFullscreen();
   $$('.fs-btn').forEach(b => {
     b.hidden = !ok;
@@ -45,8 +46,10 @@ const syncFullscreenBtns = () => {
 };
 
 const COLORS = { yellow: 'var(--sw-yellow)', green: 'var(--sw-green)', pink: 'var(--sw-pink)', blue: 'var(--sw-blue)' };
-const COLOR_NAMES = { yellow: 'Yamabuki 山吹 (yellow)', green: 'Matcha 抹茶 (green)', pink: 'Sakura 櫻 (pink)', blue: 'Ai 藍 (blue)' };
-const EMOJI = { yellow: '🟨 山吹', green: '🟩 抹茶', pink: '🌸 櫻', blue: '🟦 藍' };
+const COLOR_KEYS = { yellow: 'colorYamabuki', green: 'colorMatcha', pink: 'colorSakura', blue: 'colorAi' };
+const EMOJI_KEYS = { yellow: 'emojiYellow', green: 'emojiGreen', pink: 'emojiPink', blue: 'emojiBlue' };
+const colorName = c => t(COLOR_KEYS[c] || c);
+const emojiOf = c => t(EMOJI_KEYS[c] || c);
 const META = window.RW_META;
 const view = $('#view');
 let pdfjsLib = null;
@@ -74,25 +77,26 @@ function download(name, text, type = 'text/markdown') {
   a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 function fmtSize(n) { return n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB'; }
-const fmtDate = (t, o = { year: 'numeric', month: 'short', day: 'numeric' }) => new Date(t).toLocaleDateString(undefined, o);
+const loc = () => (uiLang() === 'en' ? 'en' : 'zh-Hant');
+const fmtDate = (t, o = { year: 'numeric', month: 'short', day: 'numeric' }) => new Date(t).toLocaleDateString(loc(), o);
 // calendar days, not 24-hour blocks (P3)
 function dayLabel(t) {
   const d = Math.round((startOfDayPlus(t, 0) - startOfDayPlus(Date.now(), 0)) / 86400000);
-  if (d <= 0) return 'today 今天';
-  if (d === 1) return 'tomorrow 明天';
+  if (d <= 0) return t('today');
+  if (d === 1) return t('tomorrow');
   if (d < 7) return fmtDate(t, { weekday: 'short' });
   return fmtDate(t, { weekday: 'short', day: 'numeric', month: 'short' });
 }
 function fmtDue(c) {
-  if (isDue(c)) return 'due now';
+  if (isDue(c)) return t('dueNow');
   const d = Math.round((startOfDayPlus(c.due, 0) - startOfDayPlus(Date.now(), 0)) / 86400000);
-  if (d <= 0) return 'today 今天';
-  if (d === 1) return 'tomorrow 明天';
+  if (d <= 0) return t('today');
+  if (d === 1) return t('tomorrow');
   if (d < 7) return fmtDate(c.due, { weekday: 'short' });
-  return `in ${d} days`;
+  return t('inDays', { d });
 }
 const localDate = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const ago = t => { const d = Math.round((startOfDayPlus(Date.now(), 0) - startOfDayPlus(t, 0)) / 86400000); return d <= 0 ? 'today 今天' : d === 1 ? 'yesterday 昨天' : `${d} days ago`; };
+const ago = ts => { const d = Math.round((startOfDayPlus(Date.now(), 0) - startOfDayPlus(ts, 0)) / 86400000); return d <= 0 ? t('today') : d === 1 ? t('yesterday') : t('daysAgo', { d }); };
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load ' + src)); document.head.appendChild(s); });
 }
@@ -106,7 +110,7 @@ async function getPdfjs() {
 function docInfo(id) {
   const m = META.find(d => d.id === id); if (m) return m;
   const u = store.data.uploads.find(d => d.id === id);
-  if (u) return { id, kind: 'pdf', lang: 'en', title: u.name.replace(/\.pdf$/i, ''), short: u.name.replace(/\.pdf$/i, ''), subtitle: `Uploaded ${fmtDate(u.added)} · ${fmtSize(u.size)}`, userFile: true, group: 'user', file: u };
+  if (u) return { id, kind: 'pdf', lang: 'en', title: u.name.replace(/\.pdf$/i, ''), short: u.name.replace(/\.pdf$/i, ''), subtitle: `${t('uploaded', { date: fmtDate(u.added) })} · ${fmtSize(u.size)}`, userFile: true, group: 'user', file: u };
   return null;
 }
 
@@ -125,14 +129,14 @@ function changeSize(dir) {
   const s = store.data.settings;
   if (reader && reader.kind === 'pdf') {
     s.pdfZoom = Math.min(2.5, Math.max(0.5, +((s.pdfZoom || 1) + dir * 0.15).toFixed(2))); store.save();
-    reader.relayout(); toast(`Zoom ${Math.round(s.pdfZoom * 100)}%`);
+    reader.relayout(); toast(t('zoom', { n: Math.round(s.pdfZoom * 100) }));
   } else {
     const keep = reader && reader.firstVisible ? reader.firstVisible() : null;
     const cap = reader && reader.vdoc && reader.vdoc() && reader.vMax;
     if (dir < 0 && cap && (s.fs || 19) > cap) s.fs = cap; // step down from what is actually shown
-    if (dir > 0 && cap && (s.fs || 19) >= cap) { toast(`直排 size limited to ${cap}px · switch to 橫排 for larger text`); return; } // P10
+    if (dir > 0 && cap && (s.fs || 19) >= cap) { toast(t('vertSizeCap', { cap })); return; } // P10
     s.fs = Math.min(32, Math.max(14, (s.fs || 19) + dir)); store.save(); applySettings();
-    toast(`Text size ${s.fs}px`);
+    toast(t('textSizePx', { n: s.fs }));
     if (keep) requestAnimationFrame(() => reader && reader.restoreTo(keep));
   }
 }
@@ -146,13 +150,14 @@ $('#fontDown').onclick = () => changeSize(-1);
   pop.addEventListener('keydown', e => { if (e.key === 'Escape' && pop.classList.contains('open')) { e.stopPropagation(); set(false); btn.focus(); } });
   addEventListener('hashchange', () => set(false)); }
 applySettings();
+applyChrome();
 
 // ---------- data safety (P1, P2) ----------
 // storage full / blocked: keep what is on screen in memory and say so clearly
 store.onError = e => {
   const full = e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014);
-  toast(full ? 'Couldn’t save — browser storage is full 儲存空間已滿. Back up, then remove a PDF or old cards.' : 'Couldn’t save your change 無法儲存: ' + (e?.message || e),
-    { label: 'Back up 備份', fn: backup }, true);
+  toast(full ? t('saveFull') : t('saveFailed') + (e?.message || e),
+    { label: t('backup'), fn: backup }, true);
   console.warn('save failed', e);
 };
 // ask the browser to keep our data (not evict it) once there is something worth keeping
@@ -165,7 +170,7 @@ function backupData() { return { app: 'reading-web', version: 1, exportedAt: Dat
 function backup() {
   download(`reading-web-backup-${localDate()}.json`, JSON.stringify(backupData(), null, 1), 'application/json');
   store.data.settings.lastBackup = Date.now(); store.save();
-  toast('Backup downloaded 已備份. PDFs aren’t included; their highlights are.', null, true);
+  toast(t('backedUp'), null, true);
   if (!reader && /^#\/(library)?$|^$/.test(location.hash)) renderLibrary();
 }
 const countItems = d => ({ hl: Object.values(d.highlights || {}).reduce((n, a) => n + a.length, 0), cards: (d.cards || []).length });
@@ -178,11 +183,11 @@ function dataRow(small = false) {
   const today = localDate();
   const remind = !small && stale && changed >= 20 && (!s.remindDay || s.remindDay === today);
   if (remind && s.remindDay !== today) { s.remindDay = today; store.save(); }
-  const last = since ? `Last backup 上次備份: ${ago(since)}` : 'Not backed up yet 尚未備份';
-  const msg = remind ? `備份提醒 · ${since ? `It’s been ${Math.round((Date.now() - since) / 86400000)} days since your last backup` : `${changed} changes aren’t backed up yet`}` : last;
-  return `<section class="datarow${small ? ' small' : ''}${remind ? ' remind' : ''}" aria-label="Your data">
-    <span class="dr-label">資料 Your data</span><span class="dr-msg">${esc(msg)}</span><span class="hint dr-count">${hl} highlight${hl === 1 ? '' : 's'} · ${cards} card${cards === 1 ? '' : 's'}</span>
-    <span class="grow"></span><span class="dr-btns"><button class="btn small" data-backup>Back up 備份</button><button class="btn small ghost" data-restore>Restore 還原</button></span></section>`;
+  const last = since ? t('lastBackup', { ago: ago(since) }) : t('notBackedUp');
+  const msg = remind ? (since ? t('backupRemindDays', { d: Math.round((Date.now() - since) / 86400000) }) : t('backupRemindChanges', { n: changed })) : last;
+  return `<section class="datarow${small ? ' small' : ''}${remind ? ' remind' : ''}" aria-label="${t('yourData')}">
+    <span class="dr-label">${t('dataLabel')}</span><span class="dr-msg">${esc(msg)}</span><span class="hint dr-count">${t('statsLine', { h: hl, hs: sOne(hl), c: cards, cs: sOne(cards) })}</span>
+    <span class="grow"></span><span class="dr-btns"><button class="btn small" data-backup>${t('backup')}</button><button class="btn small ghost" data-restore>${t('restore')}</button></span></section>`;
 }
 function wireDataRow(root) {
   $$('[data-backup]', root).forEach(b => b.onclick = backup);
@@ -230,10 +235,11 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 function applyTop(inReader = /^#\/read\//.test(location.hash)) {
   const min = inReader ? !!store.data.settings.barCollapsed : !!store.data.settings.topCollapsed;
   document.body.classList.toggle('top-min', min);
-  const b = $('#topToggle'), lbl = min ? 'Show top bar 展開頂列' : 'Hide top bar 收合頂列';
+  const b = $('#topToggle'), lbl = min ? t('showTop') : t('hideTop');
   b.setAttribute('aria-expanded', String(!min)); b.setAttribute('aria-label', lbl); b.title = lbl;
 }
-$('#topToggle').onclick = () => { store.data.settings.topCollapsed = !store.data.settings.topCollapsed; store.save(); applyTop(); announce(store.data.settings.topCollapsed ? 'Top bar hidden' : 'Top bar shown'); };
+$('#topToggle').onclick = () => { store.data.settings.topCollapsed = !store.data.settings.topCollapsed; store.save(); applyTop(); announce(store.data.settings.topCollapsed ? t('topHidden') : t('topShown')); };
+$('#langBtn').onclick = () => { toggleUiLang(); refreshUiLang(); };
 // The due count lives on the Flashcards page only (next to Review), not in the nav or the reader: no badge to update.
 function updateBadge() {}
 
@@ -252,7 +258,7 @@ function route() {
   else renderLibrary();
   updateBadge(); applyTop(name === 'read');
   $('[data-skip=notes]').hidden = name !== 'read';
-  if (name !== 'read') { document.title = (name === 'cards' ? 'Flashcards 單字卡' : name === 'review' ? 'Review 複習' : 'Library 書房') + ' · Reading Web'; focusHeading(); }
+  if (name !== 'read') { document.title = name === 'cards' ? t('titleCards') : name === 'review' ? t('titleReview') : t('titleLibrary'); focusHeading(); }
 }
 addEventListener('hashchange', route);
 // after a view change, keyboard users land on the page heading (N5c)
@@ -272,56 +278,57 @@ $$('.skip').forEach(a => a.onclick = e => {
 // ---------- library ----------
 function statsFor(id) {
   const h = (store.data.highlights[id] || []).length, c = store.data.cards.filter(x => x.docId === id).length;
-  return `${h} highlight${h === 1 ? '' : 's'} · ${c} card${c === 1 ? '' : 's'}`;
+  return t('statsLine', { h, hs: sOne(h), c, cs: sOne(c) });
 }
 function renderLibrary() {
   const peak = store.data.peakFile;
   const pct = id => Math.round((store.data.pos[id] || 0) * 100);
-  const readLabel = (id, base) => pct(id) > 1 ? `Continue · ${pct(id)}%` : base;
+  const readLabel = (id, base) => pct(id) > 1 ? t('continuePct', { n: pct(id) }) : base;
   const progLine = id => pct(id) > 1 ? `<span class="prog" style="width:${pct(id)}%" aria-hidden="true"></span>` : '';
   const last = store.data.settings.lastDoc && docInfo(store.data.settings.lastDoc);
   const cards = META.map(m => {
     const isPeak = m.id === 'peak';
     const actions = isPeak
-      ? (peak ? `<a class="btn primary" href="#/read/peak">${readLabel('peak', 'Open')}</a><button class="btn ghost small" data-upload="peak">Replace PDF</button>` :
-        `<button class="btn primary" data-upload="peak">Upload your copy (PDF)</button>`)
-      : `<a class="btn primary" href="#/read/${m.id}"${m.dialogue ? ' data-mode="read"' : ''}>${readLabel(m.id, 'Read')}</a>`
-        + (m.dialogue ? `<a class="btn ghost chat-open" href="#/read/${m.id}" data-mode="dlg" aria-label="對話 Dialogue — chat-bubble mode"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.2h8.6a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1-1.4 1.4H7.4L4.6 12.6V10.2H3a1.4 1.4 0 0 1-1.4-1.4V5.6A1.4 1.4 0 0 1 3 4.2z M14 7.4h1a1.4 1.4 0 0 1 1.4 1.4V12a1.4 1.4 0 0 1-1.4 1.4h-.4v1.9l-2.4-1.9H9.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>對話 Dialogue${(store.data.settings.dlgPos?.[m.id] || 0) > 0 ? ` · ${store.data.settings.dlgPos[m.id]}/${m.dialogue}` : ''}</a>` : '');
+      ? (peak ? `<a class="btn primary" href="#/read/peak">${readLabel('peak', t('open'))}</a><button class="btn ghost small" data-upload="peak">${t('replacePdf')}</button>` :
+        `<button class="btn primary" data-upload="peak">${t('uploadYourCopy')}</button>`)
+      : `<a class="btn primary" href="#/read/${m.id}"${m.dialogue ? ' data-mode="read"' : ''}>${readLabel(m.id, t('read'))}</a>`
+        + (m.dialogue ? `<a class="btn ghost chat-open" href="#/read/${m.id}" data-mode="dlg" aria-label="${t('dialogueAria')}"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.2h8.6a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1-1.4 1.4H7.4L4.6 12.6V10.2H3a1.4 1.4 0 0 1-1.4-1.4V5.6A1.4 1.4 0 0 1 3 4.2z M14 7.4h1a1.4 1.4 0 0 1 1.4 1.4V12a1.4 1.4 0 0 1-1.4 1.4h-.4v1.9l-2.4-1.9H9.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>${inkLabelHTML()}${(store.data.settings.dlgPos?.[m.id] || 0) > 0 ? ` · ${store.data.settings.dlgPos[m.id]}/${m.dialogue}` : ''}</a>` : '');
+    const inkTag = m.dialogue ? `<span class="tag tag-dlg${isZh() ? ' label-gyosho' : ''}"${isZh() ? ' lang="zh-Hant"' : ''}>${isZh() ? '墨書' : t('dialogue')}</span>` : '';
     return `<article class="card cover-${m.group}">
-      <span class="tag">${m.bilingual ? '漢藏 Chinese · Tibetan' : m.lang.startsWith('zh') ? '中文 Chinese' : 'English'}${isPeak ? ' · your file' : ' · built-in'}</span>${m.dialogue ? '<span class="tag tag-dlg">對話 Dialogue</span>' : ''}
+      ${inkTag}
       <h2>${esc(m.short)}</h2>
       <p>${esc(isPeak && peak ? `${peak.name} · ${fmtSize(peak.size)}` : m.subtitle)}</p>
       <div class="actions">${actions}<span class="stats">${(isPeak && !peak) ? '' : statsFor(m.id)}</span></div>${progLine(m.id)}
     </article>`;
   }).join('');
   const ups = store.data.uploads.map(u => `<article class="card cover-user">
-      <span class="tag">Your PDF</span><h2>${esc(u.name.replace(/\.pdf$/i, ''))}</h2>
-      <p>${fmtSize(u.size)} · added ${fmtDate(u.added)}</p>
-      <div class="actions"><a class="btn primary" href="#/read/${u.id}">${readLabel(u.id, 'Open')}</a><button class="btn ghost small danger" data-del="${u.id}">Remove</button><span class="stats">${statsFor(u.id)}</span></div>${progLine(u.id)}
+      <span class="tag">${t('tagYourPdf')}</span><h2>${esc(u.name.replace(/\.pdf$/i, ''))}</h2>
+      <p>${fmtSize(u.size)} · ${t('addedOn', { date: fmtDate(u.added) })}</p>
+      <div class="actions"><a class="btn primary" href="#/read/${u.id}">${readLabel(u.id, t('open'))}</a><button class="btn ghost small danger" data-del="${u.id}">${t('remove')}</button><span class="stats">${statsFor(u.id)}</span></div>${progLine(u.id)}
     </article>`).join('');
+  const heroInner = isZh() ? '<span lang="zh-Hant">書房</span>' : t('library');
   view.innerHTML = `<div class="wrap">
-    <section class="hero"><h1 data-heading>Your reading room <span lang="zh-Hant">書房</span></h1>
-      <p>Pick a text or upload a PDF. Select any passage to highlight it in four colors, attach notes, or turn words into flashcards 單字卡. Everything is saved in this browser only.</p></section>
-    ${last ? `<a class="resume" href="#/read/${encodeURIComponent(last.id)}"><span class="hint">繼續閱讀 · Continue</span><b>${esc(last.short)}</b>${pct(last.id) > 0 ? `<span class="hint">${pct(last.id)}%</span>` : ''}</a>` : ''}
+    <section class="hero"><h1 data-heading aria-label="${t('library')}">${heroInner}</h1></section>
+    ${last ? `<a class="resume" href="#/read/${encodeURIComponent(last.id)}"><span class="hint">${t('continueReading')}</span><b>${esc(last.short)}</b>${pct(last.id) > 0 ? `<span class="hint">${pct(last.id)}%</span>` : ''}</a>` : ''}
     ${dataRow()}
     <div class="grid">${cards}
-      <article class="card cover-upload" id="uploadCard" tabindex="0" role="button" aria-label="Upload your own PDF">
-        <span class="tag">Upload</span><h2>＋ Upload your own PDF</h2><p>Click or drop a PDF here. It is stored locally (IndexedDB) and opens in the reader with highlights and notes.</p>
+      <article class="card cover-upload" id="uploadCard" tabindex="0" role="button" aria-label="${t('uploadOwnPdf')}">
+        <span class="tag">${t('uploadTag')}</span><h2>${t('uploadCardTitle')}</h2><p>${t('uploadCardBody')}</p>
       </article>
     </div>
-    ${ups ? `<h3 class="section">Your PDFs</h3><div class="grid">${ups}</div>` : ''}
+    ${ups ? `<h3 class="section">${t('yourPdfs')}</h3><div class="grid">${ups}</div>` : ''}
     <div class="about">
-      <h3 class="section">Texts &amp; licenses</h3>
-      <ul>${META.filter(m => !m.userFile).map(m => `<li><b>${esc(m.short)}</b> — ${esc(m.subtitle)}. Source: ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.source)}</a>` : esc(m.source)}. ${esc(m.license)}</li>`).join('')}
-      <li><b>刻意練習 Peak</b> is copyrighted, so it isn't included. Upload a copy you own.</li>
-      <li><b>Ink art 水墨</b> — pines from Hasegawa Tōhaku's <i>Pine Trees</i> screen (16th c., <a href="https://commons.wikimedia.org/wiki/File:Hasegawa_Tohaku_-_Pine_Trees_(Sh%C5%8Drin-zu_by%C5%8Dbu)_-_right_hand_screen.jpg" target="_blank" rel="noopener">Wikimedia Commons</a>, public domain); ensō drawn for this app and hairline section marks (CC0). <a href="CREDITS.txt" target="_blank" rel="noopener">Credits</a></li></ul>
-      <p class="hint">Backups (資料 Your data, above) hold your highlights, notes, cards and settings. Uploaded PDF files stay in this browser only; after restoring on another device, re-attach each PDF and its highlights reappear.</p>
+      <h3 class="section">${t('textsLicenses')}</h3>
+      <ul>${META.filter(m => !m.userFile).map(m => `<li><b>${esc(m.short)}</b> — ${esc(m.subtitle)}. ${t('source')}: ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.source)}</a>` : esc(m.source)}. ${esc(m.license)}</li>`).join('')}
+      <li><b>刻意練習 Peak</b> ${t('peakCopyright')}</li>
+      <li><b>${t('inkArt')}</b> — pines from Hasegawa Tōhaku's <i>Pine Trees</i> screen (16th c., <a href="https://commons.wikimedia.org/wiki/File:Hasegawa_Tohaku_-_Pine_Trees_(Sh%C5%8Drin-zu_by%C5%8Dbu)_-_right_hand_screen.jpg" target="_blank" rel="noopener">Wikimedia Commons</a>, public domain); ensō drawn for this app and hairline section marks (CC0). <a href="CREDITS.txt" target="_blank" rel="noopener">${t('credits')}</a></li></ul>
+      <p class="hint">${t('aboutBackup')}</p>
     </div></div>`;
   $$('[data-upload]', view).forEach(b => b.onclick = () => pickFile(b.dataset.upload));
   // texts with a 對話 Dialogue mode: the button you pressed decides how the reader opens
   $$('a[data-mode]', view).forEach(a => a.addEventListener('click', () => { const id = decodeURIComponent(a.getAttribute('href').split('/').pop()); ((store.data.settings.modeByDoc ||= {})[id] = a.dataset.mode); store.save(); }));
   $$('[data-del]', view).forEach(b => b.onclick = async () => {
-    const id = b.dataset.del; if (!confirm('Remove this PDF and its highlights from this browser?')) return;
+    const id = b.dataset.del; if (!confirm(t('confirmRemovePdf'))) return;
     store.data.uploads = store.data.uploads.filter(u => u.id !== id); store.tomb(id);
     for (const h of store.data.highlights[id] || []) store.tomb(h.id);
     delete store.data.highlights[id]; store.save();
@@ -340,25 +347,26 @@ function pickFile(target) { uploadTarget = target; $('#fileInput').value = ''; $
 $('#fileInput').onchange = e => { const f = e.target.files[0]; if (f) saveUpload(f, uploadTarget); };
 $('#importInput').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  let obj; try { obj = JSON.parse(await f.text()); if (!obj.highlights || !obj.cards) throw 0; } catch { toast('That file is not a Reading Web backup'); return; }
+  let obj; try { obj = JSON.parse(await f.text()); if (!obj.highlights || !obj.cards) throw 0; } catch { toast(t('notBackup')); return; }
   openRestore(obj);
 };
 // restore: merge by default, replace only on purpose (P4)
 function openRestore(obj) {
   const d = $('#restoreDlg'), a = countItems(obj), b = countItems(store.data);
-  const when = obj.exportedAt ? fmtDate(obj.exportedAt) + ' ' + new Date(obj.exportedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : 'an unknown date (older backup)';
+  const when = obj.exportedAt ? fmtDate(obj.exportedAt) + ' ' + new Date(obj.exportedAt).toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' }) : t('unknownDate');
   const pdfs = (obj.uploads || []).length + (obj.peakFile ? 1 : 0);
-  $('#restoreInfo').innerHTML = `<p><b>Backup</b> from ${esc(when)} · ${a.cards} card${a.cards === 1 ? '' : 's'} · ${a.hl} highlight${a.hl === 1 ? '' : 's'}</p>
-    <p><b>This browser</b> · ${b.cards} card${b.cards === 1 ? '' : 's'} · ${b.hl} highlight${b.hl === 1 ? '' : 's'}</p>
-    <p class="hint">合併 Merge keeps everything from both, and the newer version of anything edited in both. 取代 Replace makes this browser match the backup exactly; a copy of the current data is downloaded first.${pdfs ? ` PDF files aren’t inside backups: ${pdfs} PDF record${pdfs === 1 ? '' : 's'} and their highlights come back, and you re-attach each file once.` : ''}</p>`;
+  const pack = (nHl, nCards) => t('statsLine', { h: nHl, hs: sOne(nHl), c: nCards, cs: sOne(nCards) });
+  $('#restoreInfo').innerHTML = `<p><b>${t('backup')}</b> ${esc(when)} · ${pack(a.hl, a.cards)}</p>
+    <p><b>${t('thisBrowser')}</b> · ${pack(b.hl, b.cards)}</p>
+    <p class="hint">${t('restoreHint')}${pdfs ? ' ' + t('restoreNoPdf', { n: pdfs }) : ''}</p>`;
   d.returnValue = ''; d.showModal();
   d.onclose = () => {
-    if (d.returnValue === 'merge') { mergeInto(store.data, obj); store.save(); toast('Backup merged 已合併', null, true); route(); }
+    if (d.returnValue === 'merge') { mergeInto(store.data, obj); store.save(); toast(t('backupMerged'), null, true); route(); }
     else if (d.returnValue === 'replace') {
       download(`reading-web-before-restore-${localDate()}.json`, JSON.stringify(backupData(), null, 1), 'application/json');
       const keep = store.data.settings; const { app, version, exportedAt, ...rest } = obj;
       store.replaceAll(rest); store.data.settings = { ...store.data.settings, lastBackup: keep.lastBackup, askedPersist: keep.askedPersist }; store.save();
-      applySettings(); toast('Backup restored 已還原 · previous data downloaded first', null, true); route();
+      applySettings(); applyChrome(); toast(t('backupRestored'), null, true); route();
     }
   };
 }
@@ -366,15 +374,15 @@ $('#restoreMerge').onclick = () => $('#restoreDlg').close('merge');
 $('#restoreReplace').onclick = () => $('#restoreDlg').close('replace');
 $('#restoreCancel').onclick = () => $('#restoreDlg').close('cancel');
 export async function saveUpload(file, target) {
-  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast('Please choose a PDF file'); return; }
+  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast(t('choosePdf')); return; }
   const existing = target !== 'new' && target !== 'peak' && store.data.uploads.find(u => u.id === target);
   const id = target === 'peak' ? 'peak' : existing ? existing.id : 'up-' + uid();
   const old = id === 'peak' ? store.data.peakFile : existing;
-  try { await files.put(id, file); } catch (e) { toast('Couldn’t store the PDF — browser storage is full 儲存空間已滿', { label: 'Back up 備份', fn: backup }, true); return; }
-  let msg = 'PDF saved in this browser';
+  try { await files.put(id, file); } catch (e) { toast(t('storePdfFull'), { label: t('backup'), fn: backup }, true); return; }
+  let msg = t('pdfSaved');
   const n = store.hls(id).length;
-  if (old && old.size && old.size !== file.size && n) msg = `Re-attached, but the size differs from the original (${fmtSize(old.size)}) — check that the highlights line up`;
-  else if (old && n) msg = `Re-attached · ${n} highlight${n === 1 ? '' : 's'} restored`;
+  if (old && old.size && old.size !== file.size && n) msg = t('reattachedSize', { size: fmtSize(old.size) });
+  else if (old && n) msg = t('reattachedHl', { n, s: sOne(n) });
   const meta = { id, name: file.name, size: file.size, added: old?.added || Date.now() };
   if (id === 'peak') store.data.peakFile = meta; else if (existing) Object.assign(existing, meta); else store.data.uploads.push(meta);
   store.save(); toast(msg, null, true);
@@ -384,57 +392,56 @@ export async function saveUpload(file, target) {
 // ---------- reader ----------
 async function openReader(id) {
   const info = docInfo(id);
-  if (!info) { view.innerHTML = `<div class="wrap"><p>Document not found. <a href="#/library">Back to library</a></p></div>`; return; }
+  if (!info) { view.innerHTML = `<div class="wrap"><p>${t('docNotFound')} <a href="#/library">${t('backToLibrary')}</a></p></div>`; return; }
   // phones always start with the notes sheet closed; desktop remembers the user's choice
   const closed = innerWidth < 860 ? true : (store.data.settings.panelClosed ?? false);
   store.data.settings.lastDoc = id; store.save();
   const zh = info.kind === 'text' && info.lang.startsWith('zh');
-  const L = zh ? { notes: '筆記<span class="pb-long"> Notes</span>', exp: '匯出 Export', rev: '複習 Review', ph: '寫下筆記… Add a note', head: '筆記 · Highlights & notes', filter: '篩選 Filter' }
-               : { notes: 'Notes<span class="pb-long"> 筆記</span>', exp: 'Export .md', rev: 'Review 複習', ph: 'Add a note… 寫下筆記', head: 'Highlights & notes · 筆記', filter: 'Filter' };
-  document.title = `${info.short} · Reading Web`;
+  const L = { notes: t('notes'), exp: t('export'), rev: t('review'), ph: t('addANote'), head: t('notesHead'), filter: t('filter') };
+  document.title = `${info.short} · ${t('brand')}`;
   const barCollapsed = !!store.data.settings.barCollapsed;
   const tapOn = !!store.data.settings.tapSelect;
   const tocTab = store.data.settings.panelTab === 'toc';
   const headMin = !!store.data.settings.panelHeadMin;
   view.innerHTML = `<div class="reader ${closed ? 'panel-closed' : ''}${barCollapsed ? ' bar-collapsed' : ''}${tapOn ? ' tool-on' : ''}" data-lang="${info.kind === 'text' ? info.lang : ''}"${info.dialogue ? ' data-dlg="1"' : ''}${zh ? ' lang="zh-Hant"' : ''}>
     <div class="reader-main">
-      <div class="rbar" id="rbar"><a class="btn small ghost rb-back" href="#/library" aria-label="Back to library">←</a>
+      <div class="rbar" id="rbar"><a class="btn small ghost rb-back" href="#/library" aria-label="${t('backToLibrary')}">←</a>
         <h1 class="title" data-heading>${esc(info.short)}</h1>
-        ${info.dialogue ? `<div class="seg only-dlg" id="modeSeg" role="group" aria-label="Mode 模式"><button type="button" data-m="read" aria-pressed="true" title="閱讀 Reading" aria-label="閱讀 Reading">閱讀</button><button type="button" data-m="dlg" aria-pressed="false" title="對話 Dialogue" aria-label="對話 Dialogue">對話</button></div><button type="button" class="btn small ghost mode-btn" id="modeBtn" aria-label="切換到對話 Switch to Dialogue" title="切換到對話 Switch to Dialogue">對話</button>` : ''}
-        ${info.kind === 'text' ? `<button type="button" class="btn small ghost ts-btn" id="tapSelBtn" aria-pressed="${tapOn}" aria-label="點選 Tap-select: tap a phrase to select it" title="點選 Tap-select — tap a phrase, tap again to extend, double-tap for the sentence"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v12M6.5 3h5M6.5 15h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="3" r="1.9" fill="currentColor"/><circle cx="9" cy="15" r="1.9" fill="currentColor"/></svg></button>` : ''}
-        <div class="seg only-zh" id="vertSeg" role="group" aria-label="Text direction 排版方向"><button type="button" data-v="1" aria-pressed="true" title="直排 Vertical" aria-label="直排 Vertical">直</button><button type="button" data-v="0" aria-pressed="false" title="橫排 Horizontal" aria-label="橫排 Horizontal">橫</button></div>
-        <div class="land-tools only-land"><button class="btn small ghost" id="landAa" aria-label="Text size and theme" aria-expanded="false">Aa</button>
-          <div class="land-pop" id="landPop" role="group" aria-label="Text size and theme"><button class="icon-btn" data-size="-1" aria-label="Smaller text">A−</button><button class="icon-btn" data-size="1" aria-label="Larger text">A+</button><button class="icon-btn" data-theme aria-label="Toggle dark mode">◐</button></div></div>
+        ${info.dialogue ? `<div class="seg only-dlg" id="modeSeg" role="group" aria-label="${t('mode')}"><button type="button" data-m="read" aria-pressed="true" title="${t('reading')}" aria-label="${t('reading')}">${t('reading')}</button><button type="button" data-m="dlg" aria-pressed="false" title="${t('dialogue')}" aria-label="${t('dialogue')}">${inkLabelHTML()}</button></div><button type="button" class="btn small ghost mode-btn" id="modeBtn" aria-label="${t('switchToDialogue')}" title="${t('switchToDialogue')}">${inkLabelHTML()}</button>` : ''}
+        ${info.kind === 'text' ? `<button type="button" class="btn small ghost ts-btn" id="tapSelBtn" aria-pressed="${tapOn}" aria-label="${t('tapSelectAria')}" title="${t('tapSelectTitle')}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v12M6.5 3h5M6.5 15h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="3" r="1.9" fill="currentColor"/><circle cx="9" cy="15" r="1.9" fill="currentColor"/></svg></button>` : ''}
+        <div class="seg only-zh" id="vertSeg" role="group" aria-label="${t('direction')}"><button type="button" data-v="1" aria-pressed="true" title="${t('vertical')}" aria-label="${t('vertical')}">${t('vertShort')}</button><button type="button" data-v="0" aria-pressed="false" title="${t('horizontal')}" aria-label="${t('horizontal')}">${t('horizShort')}</button></div>
+        <div class="land-tools only-land"><button class="btn small ghost" id="landAa" aria-label="${t('sizeAndTheme')}" aria-expanded="false">Aa</button>
+          <div class="land-pop" id="landPop" role="group" aria-label="${t('sizeAndTheme')}"><button class="icon-btn" data-size="-1" aria-label="${t('smallerText')}">A−</button><button class="icon-btn" data-size="1" aria-label="${t('largerText')}">A+</button><button class="icon-btn" data-theme aria-label="${t('toggleTheme')}">◐</button></div></div>
         <button class="btn small" id="panelBtn" aria-controls="panel" aria-expanded="${!closed}">${L.notes} <span id="hlCount"></span></button>
-        <div class="rb-tab"><button type="button" class="rb-dot" id="rbDot" aria-expanded="false" aria-label="Show reader tools 顯示小工具" title="Show reader tools 顯示小工具"></button>${info.dialogue ? `<button type="button" class="rb-notes" id="tabMode" aria-pressed="false" aria-label="切換到對話 Switch to Dialogue" title="切換到對話 Switch to Dialogue"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.2h8.6a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1-1.4 1.4H7.4L4.6 12.6V10.2H3a1.4 1.4 0 0 1-1.4-1.4V5.6A1.4 1.4 0 0 1 3 4.2z M14 7.4h1a1.4 1.4 0 0 1 1.4 1.4V12a1.4 1.4 0 0 1-1.4 1.4h-.4v1.9l-2.4-1.9H9.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg></button>` : ''}${info.kind === 'text' ? `<button type="button" class="rb-notes ts-btn" id="tabTapSel" aria-pressed="${tapOn}" aria-label="點選 Tap-select" title="點選 Tap-select"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v12M6.5 3h5M6.5 15h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="3" r="1.9" fill="currentColor"/><circle cx="9" cy="15" r="1.9" fill="currentColor"/></svg></button>` : ''}<button type="button" class="rb-notes" id="tabNotes" aria-controls="panel" aria-label="Notes 筆記" title="Notes 筆記">✎</button><button type="button" class="fs-btn" id="fsBtn" ${canFullscreen() ? '' : 'hidden '}aria-pressed="false" aria-label="Full screen 全螢幕" title="Full screen 全螢幕">${fsIcon(false)}</button><button type="button" class="rb-toggle" id="barToggle" aria-controls="rbar" aria-expanded="${!barCollapsed}" aria-label="${barCollapsed ? 'Show bars 展開工具列' : 'Hide bars 收合工具列'}" title="${barCollapsed ? 'Show bars 展開工具列' : 'Hide bars 收合工具列'}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9 L7 5 L11 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+        <div class="rb-tab"><button type="button" class="rb-dot" id="rbDot" aria-expanded="false" aria-label="${t('showReaderTools')}" title="${t('showReaderTools')}"></button>${info.dialogue ? `<button type="button" class="rb-notes" id="tabMode" aria-pressed="false" aria-label="${t('switchToDialogue')}" title="${t('switchToDialogue')}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.2h8.6a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1-1.4 1.4H7.4L4.6 12.6V10.2H3a1.4 1.4 0 0 1-1.4-1.4V5.6A1.4 1.4 0 0 1 3 4.2z M14 7.4h1a1.4 1.4 0 0 1 1.4 1.4V12a1.4 1.4 0 0 1-1.4 1.4h-.4v1.9l-2.4-1.9H9.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg></button>` : ''}${info.kind === 'text' ? `<button type="button" class="rb-notes ts-btn" id="tabTapSel" aria-pressed="${tapOn}" aria-label="${t('tapSelect')}" title="${t('tapSelect')}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v12M6.5 3h5M6.5 15h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="3" r="1.9" fill="currentColor"/><circle cx="9" cy="15" r="1.9" fill="currentColor"/></svg></button>` : ''}<button type="button" class="rb-notes" id="tabNotes" aria-controls="panel" aria-label="${t('notes')}" title="${t('notes')}">✎</button><button type="button" class="fs-btn" id="fsBtn" ${canFullscreen() ? '' : 'hidden '}aria-pressed="false" aria-label="${t('fullscreen')}" title="${t('fullscreen')}">${fsIcon(false)}</button><button type="button" class="rb-toggle" id="barToggle" aria-controls="rbar" aria-expanded="${!barCollapsed}" aria-label="${barCollapsed ? t('showBars') : t('hideBars')}" title="${barCollapsed ? t('showBars') : t('hideBars')}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9 L7 5 L11 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
         <div class="progress" id="prog"></div></div>
       <div id="docRoot"></div>
     </div>
-    <aside class="panel${headMin ? ' head-min' : ''}" id="panel" aria-label="Highlights and notes" tabindex="-1">
-      <div class="prail" role="group" aria-label="Side panel 側欄">
-        <button type="button" class="icon-btn" id="railOpen" aria-controls="panel" aria-expanded="false" aria-label="Open the side panel 展開側欄" title="Open the side panel 展開側欄"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3 L9 7 L5 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <button type="button" class="icon-btn rail-t" id="railNotes" aria-label="Notes 筆記" title="Notes 筆記"><span lang="zh-Hant">筆記</span><span class="rail-n" id="railCount"></span></button>
-        <button type="button" class="icon-btn rail-t" id="railToc" aria-label="Contents 目錄" title="Contents 目錄"><span lang="zh-Hant">目錄</span></button>
+    <aside class="panel${headMin ? ' head-min' : ''}" id="panel" aria-label="${t('hlAndNotes')}" tabindex="-1">
+      <div class="prail" role="group" aria-label="${t('sidePanel')}">
+        <button type="button" class="icon-btn" id="railOpen" aria-controls="panel" aria-expanded="false" aria-label="${t('openSidePanel')}" title="${t('openSidePanel')}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3 L9 7 L5 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button type="button" class="icon-btn rail-t" id="railNotes" aria-label="${t('notes')}" title="${t('notes')}"><span>${t('notes')}</span><span class="rail-n" id="railCount"></span></button>
+        <button type="button" class="icon-btn rail-t" id="railToc" aria-label="${t('contents')}" title="${t('contents')}"><span>${t('contents')}</span></button>
       </div>
       <div class="panel-head" id="panelHead"><h4>${esc(L.head)}</h4>
-        <button class="btn small" id="exportBtn" title="Download notes as Markdown (.md)">${L.exp}</button>
-        <a class="btn small ghost" href="#/review/${encodeURIComponent(id)}" title="Review flashcards from this text">${L.rev}</a>
-        <button class="btn small ghost only-mobile" id="panelClose" aria-label="Close notes">✕</button>
-        <button type="button" class="icon-btn only-desk p-collapse" id="panelCollapse" aria-controls="panel" aria-label="Fold the panel to the edge 收合側欄" title="Fold to the edge 收合側欄"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3 L9 7 L5 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
-      <div class="ptabs" role="tablist" aria-label="Panel">
-        <button type="button" role="tab" id="ptNotes" aria-controls="hlPane" aria-selected="${!tocTab}" tabindex="${tocTab ? -1 : 0}">${zh ? '筆記 Notes' : 'Notes 筆記'}</button>
-        <button type="button" role="tab" id="ptToc" aria-controls="tocPane" aria-selected="${tocTab}" tabindex="${tocTab ? 0 : -1}">${zh ? '目錄 Contents' : 'Contents 目錄'}</button>
-        <button type="button" class="icon-btn ph-min" id="phMin" aria-expanded="${!headMin}" aria-label="${headMin ? 'Show panel header 展開標題' : 'Compact panel header 精簡標題'}" title="${headMin ? 'Show panel header 展開標題' : 'Compact panel header 精簡標題'}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9 L7 5 L11 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+        <button class="btn small" id="exportBtn" title="${t('downloadNotesMd')}">${L.exp}</button>
+        <a class="btn small ghost" href="#/review/${encodeURIComponent(id)}" title="${t('reviewCardsFromText')}">${L.rev}</a>
+        <button class="btn small ghost only-mobile" id="panelClose" aria-label="${t('closeNotes')}">✕</button>
+        <button type="button" class="icon-btn only-desk p-collapse" id="panelCollapse" aria-controls="panel" aria-label="${t('foldPanel')}" title="${t('foldToEdge')}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3 L9 7 L5 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+      <div class="ptabs" role="tablist" aria-label="${t('panel')}">
+        <button type="button" role="tab" id="ptNotes" aria-controls="hlPane" aria-selected="${!tocTab}" tabindex="${tocTab ? -1 : 0}">${t('notes')}</button>
+        <button type="button" role="tab" id="ptToc" aria-controls="tocPane" aria-selected="${tocTab}" tabindex="${tocTab ? 0 : -1}">${t('contents')}</button>
+        <button type="button" class="icon-btn ph-min" id="phMin" aria-expanded="${!headMin}" aria-label="${headMin ? t('showPanelHeader') : t('compactPanelHeader')}" title="${headMin ? t('showPanelHeader') : t('compactPanelHeader')}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9 L7 5 L11 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
       <div id="tocPane" role="tabpanel" aria-labelledby="ptToc" class="toc-pane"${tocTab ? '' : ' hidden'}><div id="tocList"></div></div>
       <div id="hlPane" role="tabpanel" aria-labelledby="ptNotes" class="hl-pane"${tocTab ? ' hidden' : ''}>
-      <div class="psearch"><input type="search" class="field" id="hlSearch" placeholder="${zh ? '搜尋 Search highlights & notes' : 'Search highlights & notes 搜尋'}" aria-label="Search highlights and notes"></div>
-      <div class="filters" id="filters"><span class="hint flabel">${L.filter}</span>${Object.keys(COLORS).map(c => `<button class="sw sw-${c}" data-f="${c}" title="Show/hide ${COLOR_NAMES[c]}" aria-label="Show or hide ${COLOR_NAMES[c]}" aria-pressed="true"><span class="n">0</span></button>`).join('')}<button class="chip" id="noteChip" aria-pressed="false" title="Only highlights with a note">筆記 With notes</button></div>
+      <div class="psearch"><input type="search" class="field" id="hlSearch" placeholder="${t('searchHlNotes')}" aria-label="${t('searchHlNotes')}"></div>
+      <div class="filters" id="filters"><span class="hint flabel">${L.filter}</span>${Object.keys(COLORS).map(c => `<button class="sw sw-${c}" data-f="${c}" title="${t('showHide', { color: colorName(c) })}" aria-label="${t('showOrHide', { color: colorName(c) })}" aria-pressed="true"><span class="n">0</span></button>`).join('')}<button class="chip" id="noteChip" aria-pressed="false" title="${t('onlyWithNotes')}">${t('withNotes')}</button></div>
       <div class="hl-list" id="hlList"></div></div>
     </aside>
     <div class="sheet-scrim" id="sheetScrim" aria-hidden="true"></div></div>`;
   const R = { id, info, kind: info.kind, root: $('#docRoot'), hidden: new Set(), cleanup: [], L };
   reader = R;
-  R.destroy = () => { R.dead = true; R.cleanup.forEach(f => f()); $$('#fontUp').forEach(b => { b.removeAttribute('aria-disabled'); b.title = 'Larger text'; }); };
+  R.destroy = () => { R.dead = true; R.cleanup.forEach(f => f()); $$('#fontUp').forEach(b => { b.removeAttribute('aria-disabled'); b.title = t('largerText'); }); };
   R.hls = () => store.hls(id);
   R.containers = () => $$('[data-anchor]', R.root);
   R.links = () => { const a = (store.data.links ||= []).filter(l => l.doc === id); return R.tempSrc ? a.concat(R.tempSrc) : a; };
@@ -519,7 +526,7 @@ async function openReader(id) {
     $('#landPop')?.classList.remove('open');
     if (R.fitVertical) R.fitVertical();
     if (keep) requestAnimationFrame(() => { R.restoreTo(keep); R.edge && R.edge(); });
-    announce(collapsed ? 'Reader bar hidden' : 'Reader bar shown');
+    announce(collapsed ? t('barsHidden') : t('barsShown'));
   };
   $('#barToggle').onclick = () => R.setBar(!$('.reader').classList.contains('bar-collapsed'));
   // full screen: same control in the expanded bar and in the collapsed peek tools
@@ -576,7 +583,7 @@ async function openReader(id) {
     $('.reader')?.classList.toggle('tool-on', on);
     $('.doc', R.root)?.classList.toggle('tapsel', on);
     if (!on) R.tapSel?.clear();
-    toast(on ? '點選：點一下選一句，再點延伸，雙擊或長按選整句 · Tap a phrase, tap again to extend, double-tap / long-press for the sentence' : '點選已關閉 · Tap-select off');
+    toast(on ? t('tapOnHint') : t('tapOffHint'));
     if (on) { $('.vcoach button')?.click(); }
   };
   $$('.ts-btn').forEach(b => b.onclick = () => setTap(!R.tapOn()));
@@ -597,7 +604,7 @@ async function openReader(id) {
   R.toc = null;
   R.renderToc = () => {
     const el = $('#tocList'); if (!el) return;
-    renderTocList(el, R.toc, { auto: R.tocAuto, landmark: R.toc?.some(e => e.landmark), empty: R.tocMsg || 'Loading…' });
+    renderTocList(el, R.toc, { auto: R.tocAuto, landmark: R.toc?.some(e => e.landmark), empty: R.tocMsg || t('readingOutline') });
     R.markToc?.(true);
   };
   $('#tocList').addEventListener('click', e => { const b = e.target.closest('.toc-item'); if (!b || !R.toc) return; R.gotoToc(R.toc[+b.dataset.i]); });
@@ -702,10 +709,10 @@ async function renderTextDoc(R) {
   };
   R.root.innerHTML = `<article class="doc${art ? ' art' : ''}${R.id.startsWith('diamond-') ? ' div-plain' : ''}${m.bilingual ? ' bilingual' : ''}${R.tapOn() ? ' tapsel' : ''}" lang="${m.lang}">
     ${art ? `<figure class="art-head" aria-hidden="true"><img class="art-wide" src="img/art/pines-wide.webp" width="1400" height="606" alt="" loading="lazy" decoding="async"><img class="art-tall" src="img/art/pines-tall.webp" width="460" height="825" alt="" loading="lazy" decoding="async"></figure>` : ''}
-    <h1>${esc(m.title)}</h1><div class="sub">${esc(m.subtitle)}</div>
+    <h1>${esc(m.title)}</h1><div class="sub">${m.lang.startsWith('zh') ? phraseHTML(m.subtitle) : esc(m.subtitle)}</div>
     ${blocks.map((b, i) => blockHTML(b, i)).join('')}
     ${art ? `<div class="art-end" aria-hidden="true"><img src="img/art/enso.webp" width="560" height="560" alt="" loading="lazy" decoding="async"></div>` : ''}
-    <div class="colophon">Source: ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.source)}</a>` : esc(m.source)}<br>License: ${esc(m.license)}</div>
+    <div class="colophon">${t('source')} ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener" lang="en">${esc(m.source)}</a>` : `<span lang="en">${esc(m.source)}</span>`}<br>${t('license')} <span lang="en">${esc(m.license)}</span></div>
   </article>`;
   R.repaint();
   if (m.lang.startsWith('zh')) setupVertical(R);
@@ -761,7 +768,7 @@ function setupVertical(R) {
       if ((store.data.settings.fs || 19) > R.vMax) { doc.style.fontSize = R.vMax + 'px'; R.vCap = R.vMax; }
     }
     const at = !!R.vMax && (store.data.settings.fs || 19) >= R.vMax;
-    $$('#fontUp, #landPop [data-size="1"]').forEach(b => { b.setAttribute('aria-disabled', String(at)); b.title = at ? '直排 size limit reached · switch to 橫排 for larger text' : 'Larger text'; });
+    $$('#fontUp, #landPop [data-size="1"]').forEach(b => { b.setAttribute('aria-disabled', String(at)); b.title = at ? t('vertLimitToast') : t('largerText'); });
     R.fitPhrases();
   };
   const onRs = debounce(() => { if (!R.dead) R.fitVertical(); }, 200);
@@ -789,7 +796,7 @@ function setupVertical(R) {
   apply(isOn(), false);
   $$('button', seg).forEach(b => b.onclick = () => {
     const on = b.dataset.v === '1'; if (on === isOn()) return;
-    prefs[R.id] = on; store.save(); apply(on); toast(on ? '直排 vertical · 向左閱讀 read right → left' : '橫排 horizontal text');
+    prefs[R.id] = on; store.save(); apply(on); toast(on ? t('vertReadRtl') : t('horizText'));
   });
   // touch: a vertical swipe moves through the columns (finger up = read on)
   let t0 = null;
@@ -820,8 +827,8 @@ function showVCoach(R) {
   const doc = R.vdoc && R.vdoc(); if (!doc) return;
   const el = document.createElement('div'); el.className = 'vcoach'; el.setAttribute('role', 'status');
   const fine = matchMedia('(pointer:fine)').matches;
-  el.innerHTML = fine ? `<span><b class="vc-arrow" aria-hidden="true">⇣</b> 滾動滑鼠繼續閱讀<br><small>Scroll to read on · right → left</small></span><button type="button" class="btn small ghost" aria-label="Dismiss">OK</button>`
-    : `<span><b class="vc-arrow" aria-hidden="true">↑</b> 上滑繼續閱讀<br><small>Swipe up to read on · 由右往左</small></span><button type="button" class="btn small ghost" aria-label="Dismiss">OK</button>`;
+  el.innerHTML = fine ? `<span><b class="vc-arrow" aria-hidden="true">⇣</b> ${t('scrollToRead')}<br><small>${t('rightToLeft')}</small></span><button type="button" class="btn small ghost" aria-label="${t('dismiss')}">OK</button>`
+    : `<span><b class="vc-arrow" aria-hidden="true">↑</b> ${t('swipeToRead')}<br><small>${t('rightToLeft')}</small></span><button type="button" class="btn small ghost" aria-label="${t('dismiss')}">OK</button>`;
   $('.reader-main').appendChild(el);
   const start = doc.scrollLeft; // baseline taken now, so the first real scroll dismisses (N3)
   const done = () => { if (!el.isConnected) return; el.remove(); st.seenVHint = true; store.save(); doc.removeEventListener('scroll', onSc); clearTimeout(tm); };
@@ -837,17 +844,19 @@ async function renderPdfDoc(R) {
   if (R.dead) return; // N9: the reader was replaced while IndexedDB answered
   if (!blob) {
     const rec = R.id === 'peak' ? store.data.peakFile : R.info.file, n = R.hls().length;
+    const sizeBit = rec.size ? ` (${fmtSize(rec.size)})` : '';
+    const keepBit = n ? t('highlightsWillReappear', { n, s: sOne(n) }) : '';
     R.root.innerHTML = rec ? `<div class="pdf-empty"><h2>${esc(R.info.title)}</h2>
-      <p>Re-attach <b>${esc(rec.name)}</b>${rec.size ? ` (${fmtSize(rec.size)})` : ''} to see it again${n ? ` — your ${n} highlight${n === 1 ? ' is' : 's are'} kept and will reappear` : ''}.<br><span lang="zh-Hant">重新選擇此 PDF 檔即可恢復。</span></p>
-      <button class="btn primary" id="upHere">Choose ${esc(rec.name)}</button></div>`
+      <p>${t('reattachPdf', { name: esc(rec.name), size: sizeBit, keep: keepBit })}</p>
+      <button class="btn primary" id="upHere">${t('chooseNamed', { name: esc(rec.name) })}</button></div>`
       : `<div class="pdf-empty"><h2>${esc(R.info.title)}</h2><p>${esc(R.info.subtitle)}</p>
-      <p>No PDF stored in this browser yet.</p><button class="btn primary" id="upHere">Upload PDF</button></div>`;
+      <p>${t('noPdfYet')}</p><button class="btn primary" id="upHere">${t('uploadPdf')}</button></div>`;
     $('#upHere', R.root).onclick = () => pickFile(R.id === 'peak' ? 'peak' : rec ? R.id : 'new');
     return;
   }
   const lib = await getPdfjs();
   if (R.dead) return;
-  R.root.innerHTML = `<div class="pdfdoc" id="pdfdoc"><p class="hint">Loading PDF…</p></div>`;
+  R.root.innerHTML = `<div class="pdfdoc" id="pdfdoc"><p class="hint">${t('loadingPdf')}</p></div>`;
   const pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), cMapUrl: 'vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: 'vendor/pdfjs/standard_fonts/' }).promise;
   if (R.dead) return;
   R.pdf = pdf;
@@ -895,7 +904,7 @@ async function renderPdfDoc(R) {
   R.renderPage = renderPage;
   R.pageSize = n => pageSizes[n] || base;
   // 目錄 for PDFs: the outline if there is one, else headings detected from the text layer (on first open of the tab)
-  R.tocMsg = 'Reading the outline… 讀取目錄中';
+  R.tocMsg = t('readingOutline');
   R.loadToc = async () => {
     if (R.tocLoading || R.toc) { R.renderToc(); return; }
     R.tocLoading = true; R.renderToc();
@@ -959,13 +968,13 @@ function renderPanel() {
   const panel = $('#panel'); panel.classList.toggle('is-empty', !all.length); panel.classList.toggle('few', all.length < 6);
   const links = R.links().filter(l => l.id !== '__pending' && (!q || (tidyCJK(l.src.quote) + ' ' + tidyCJK(l.dst.quote)).toLowerCase().includes(q)));
   const where2 = p => R.kind === 'pdf' ? `p. ${p.c.slice(1)}` : '';
-  const linksHtml = links.length ? `<section class="lk-sec" aria-label="Links 連結"><h5 class="lk-h">連結 Links <span class="hint">${links.length}</span></h5><ul class="lk-list">${links.map(l => `<li class="lk-item" data-lid="${l.id}">
-      <button type="button" class="lk-go" data-go="src" title="Go to the link 前往連結">${esc(clip(l.src.quote))}${where2(l.src.parts[0]) ? ` <span class="hint">${where2(l.src.parts[0])}</span>` : ''}</button><span class="lk-arrow" aria-hidden="true">→</span>
-      <button type="button" class="lk-go" data-go="dst" title="Go to the target 前往目標">${esc(clip(l.dst.quote))}${where2(l.dst.parts[0]) ? ` <span class="hint">${where2(l.dst.parts[0])}</span>` : ''}</button>
-      <button type="button" class="lk-del" aria-label="Remove link: ${esc(clip(l.src.quote))}" title="Remove link 移除連結">✕</button></li>`).join('')}</ul></section>` : '';
+  const linksHtml = links.length ? `<section class="lk-sec" aria-label="${t('linksHeading')}"><h5 class="lk-h">${t('linksHeading')} <span class="hint">${links.length}</span></h5><ul class="lk-list">${links.map(l => `<li class="lk-item" data-lid="${l.id}">
+      <button type="button" class="lk-go" data-go="src" title="${t('goToLink')}">${esc(clip(l.src.quote))}${where2(l.src.parts[0]) ? ` <span class="hint">${where2(l.src.parts[0])}</span>` : ''}</button><span class="lk-arrow" aria-hidden="true">→</span>
+      <button type="button" class="lk-go" data-go="dst" title="${t('goToTarget')}">${esc(clip(l.dst.quote))}${where2(l.dst.parts[0]) ? ` <span class="hint">${where2(l.dst.parts[0])}</span>` : ''}</button>
+      <button type="button" class="lk-del" aria-label="${t('removeLinkAria', { quote: esc(clip(l.src.quote)) })}" title="${t('removeLink')}">✕</button></li>`).join('')}</ul></section>` : '';
   if (!all.length && links.length) { panel.classList.remove('is-empty'); el.innerHTML = linksHtml; wireLinks(el); return; }
-  if (!all.length) { el.innerHTML = `<div class="empty-state">${ENSO}<p lang="zh-Hant">選取文字即可畫螢光筆</p><p>Select text to highlight</p>
-    <p class="hint">Then add a note or make a flashcard 單字卡. Keyboard: Tab to the first highlight, arrows move between them, Enter opens its tools.</p></div>`; return; }
+  if (!all.length) { el.innerHTML = `<div class="empty-state">${ENSO}<p>${t('emptyHl')}</p>
+    <p class="hint">${t('emptyHlHint')}</p></div>`; return; }
   const sec = R.kind === 'text' ? sectionMap(R) : {};
   // keep in-progress UI state (open items, focus) across re-renders
   const openIds = new Set($$('.hl-item.open', el).map(x => x.dataset.id));
@@ -975,13 +984,13 @@ function renderPanel() {
     const short = tidyCJK(h.quote).slice(0, 30);
     return `<div class="hl-item${h.note ? ' has-note' : ''}${openIds.has(h.id) ? ' open' : ''}" data-id="${h.id}" style="--c:${COLORS[h.color]}">
       ${where ? `<div class="where hint">${esc(where)}</div>` : ''}
-      <div class="q" role="link" tabindex="0" title="Jump to passage">${esc(tidyCJK(h.quote))}</div>
-      <textarea placeholder="${esc(R.L.ph)}" aria-label="Note for: ${esc(short)}" rows="1">${esc(h.note)}</textarea>
-      <div class="foot"><button class="addnote" data-act="note">＋ 筆記 Note</button><span class="grow"></span>
-        <button class="more" data-act="more" aria-expanded="${openIds.has(h.id)}" aria-label="More actions for: ${esc(short)}" title="Colour, card, delete">⋯</button></div>
-      <div class="meta">${Object.keys(COLORS).map(c => `<button class="dot sw-${c}" data-color="${c}" title="${COLOR_NAMES[c]}" aria-label="Color: ${COLOR_NAMES[c]}" aria-pressed="${c === h.color}">${c === h.color ? '●' : '○'}</button>`).join('')}
-        <span class="grow"></span><button data-act="card">＋ Card</button><button data-act="del">Delete</button></div>
-    </div>`; }).join('') || `<p class="empty">${q || R.onlyNotes ? 'No highlights match. 沒有符合的筆記。' : 'No highlights in the selected colors.'}</p>`;
+      <div class="q" role="link" tabindex="0" title="${t('jumpToPassage')}">${esc(tidyCJK(h.quote))}</div>
+      <textarea placeholder="${esc(R.L.ph)}" aria-label="${t('noteFor', { quote: esc(short) })}" rows="1">${esc(h.note)}</textarea>
+      <div class="foot"><button class="addnote" data-act="note">${t('addNote')}</button><span class="grow"></span>
+        <button class="more" data-act="more" aria-expanded="${openIds.has(h.id)}" aria-label="${t('moreActions', { quote: esc(short) })}" title="${t('colourCardDelete')}">⋯</button></div>
+      <div class="meta">${Object.keys(COLORS).map(c => `<button class="dot sw-${c}" data-color="${c}" title="${colorName(c)}" aria-label="${t('colorAria', { color: colorName(c) })}" aria-pressed="${c === h.color}">${c === h.color ? '●' : '○'}</button>`).join('')}
+        <span class="grow"></span><button data-act="card">${t('plusCard')}</button><button data-act="del">${t('delete')}</button></div>
+    </div>`; }).join('') || `<p class="empty">${q || R.onlyNotes ? t('noHlMatch') : t('noHlColor')}</p>`;
   if (linksHtml) { el.insertAdjacentHTML('afterbegin', linksHtml); wireLinks(el); }
   $$('.hl-item', el).forEach(item => {
     const h = R.hls().find(x => x.id === item.dataset.id);
@@ -1026,7 +1035,7 @@ async function jumpTo(h) {
 function removeHl(id) {
   const R = reader; const arr = R.hls(); const i = arr.findIndex(h => h.id === id); if (i < 0) return;
   const [h] = arr.splice(i, 1); store.tomb(h.id); store.save(); R.repaint(h.parts.map(p => p.c)); renderPanel();
-  toast(h.note ? 'Highlight and note removed' : 'Highlight removed', { label: 'Undo 復原', fn: () => {
+  toast(h.note ? t('hlNoteRemoved') : t('hlRemoved'), { label: t('undo'), fn: () => {
     if (reader !== R) return; arr.splice(Math.min(i, arr.length), 0, h); store.touch(h); store.save(); R.repaint(h.parts.map(p => p.c)); renderPanel(); } });
 }
 
@@ -1068,26 +1077,26 @@ function exportMarkdown(R) {
   const m = R.info; const hl = R.hls().slice().sort((a, b) => { const x = orderKey(a), y = orderKey(b); return x[0] - y[0] || x[1] - y[1]; });
   const cards = store.data.cards.filter(c => c.docId === R.id);
   let md = `# ${m.title}\n\n_${m.subtitle}_\n\n`;
-  if (m.url) md += `Source: [${m.source}](${m.url}) — ${m.license}\n\n`;
-  md += `Exported from Reading Web on ${new Date().toLocaleString()}\n\n## Highlights & notes (${hl.length})\n\n`;
+  if (m.url) md += t('mdSource', { source: m.source, url: m.url, license: m.license }) + '\n\n';
+  md += t('mdExported', { when: new Date().toLocaleString(loc()) }) + '\n\n' + t('mdHlNotes', { n: hl.length }) + '\n\n';
   for (const h of hl) {
-    md += `${EMOJI[h.color]}${R.kind === 'pdf' ? ` **p. ${h.parts[0].c.slice(1)}**` : ''}\n> ${tidyCJK(h.quote).replace(/\n/g, '\n> ')}\n\n`;
-    if (h.note) md += `**Note:** ${h.note.replace(/\n/g, '  \n')}\n\n`;
+    md += `${emojiOf(h.color)}${R.kind === 'pdf' ? ` **p. ${h.parts[0].c.slice(1)}**` : ''}\n> ${tidyCJK(h.quote).replace(/\n/g, '\n> ')}\n\n`;
+    if (h.note) md += `${t('mdNote')} ${h.note.replace(/\n/g, '  \n')}\n\n`;
   }
   const links = R.links();
   if (links.length) {
-    md += `## Links 連結 (${links.length})\n\n`;
+    md += t('mdLinks', { n: links.length }) + '\n\n';
     const pg = p => R.kind === 'pdf' ? ` (p. ${p.c.slice(1)})` : '';
     for (const l of links) md += `- 「${tidyCJK(l.src.quote)}」${pg(l.src.parts[0])} → 「${tidyCJK(l.dst.quote)}」${pg(l.dst.parts[0])}\n`;
     md += '\n';
   }
   if (cards.length) {
-    md += `## Flashcards 單字卡 (${cards.length})\n\n| Term | Definition | Context |\n|---|---|---|\n`;
+    md += t('mdCards', { n: cards.length }) + '\n\n' + t('mdCardHead') + '\n|---|---|---|\n';
     const cell = s => (s || '').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
     for (const c of cards) md += `| **${cell(c.term)}** | ${cell(c.def)} | ${cell(c.context)} |\n`;
   }
   download(`${m.title.replace(/\s*[:：]\s*/g, ' - ').replace(/[\\/:*?"<>|]+/g, '_')} - notes.md`, md);
-  toast('Markdown exported');
+  toast(t('mdExportedToast'));
 }
 
 // ---------- selection toolbar ----------
@@ -1167,8 +1176,8 @@ bar.addEventListener('click', e => {
   const back = lastInput === 'key';
   if (b.dataset.color) {
     let id = null;
-    if (activeHl) { id = activeHl.id; activeHl.color = b.dataset.color; store.touch(activeHl); store.save(); R.repaint(activeHl.parts.map(p => p.c)); renderPanel(); announce('Colour changed'); }
-    else if (pending) { id = addHighlight(b.dataset.color, pending).id; announce('Highlighted'); }
+    if (activeHl) { id = activeHl.id; activeHl.color = b.dataset.color; store.touch(activeHl); store.save(); R.repaint(activeHl.parts.map(p => p.c)); renderPanel(); announce(t('colourChanged')); }
+    else if (pending) { id = addHighlight(b.dataset.color, pending).id; announce(t('highlighted')); }
     hideBar(); if (back && id) focusMark(id); return;
   }
   const act = b.dataset.act;
@@ -1232,12 +1241,12 @@ function startLink(src) {
 }
 function dropTemp(R) { const keys = R.tempSrc?.src.parts.map(p => p.c); R.tempSrc = null; if (keys) R.repaint(keys); }
 function endLink() { const R = reader; if (R) { dropTemp(R); R.linkSrc = R.linkDst = null; } banner.hidden = true; document.body.classList.remove('link-mode'); }
-function cancelLink() { endLink(); getSelection().removeAllRanges(); announce('Linking cancelled'); }
+function cancelLink() { endLink(); getSelection().removeAllRanges(); announce(t('linkingCancelled')); }
 function updateBanner() {
   const R = reader; if (!R?.linkSrc) return;
   const d = R.linkDst;
   $('.lb-text', banner).innerHTML = d ? `「${esc(clip(R.linkSrc.quote))}」<span class="lb-arrow">→</span>「${esc(clip(d.quote))}」`
-    : `<b>選取目標文字</b> Select the target text <span class="hint">· from 「${esc(clip(R.linkSrc.quote))}」</span>`;
+    : `<b>${t('selectTarget')}</b> <span class="hint">· ${t('fromQuote', { quote: esc(clip(R.linkSrc.quote)) })}</span>`;
   $('[data-lb=ok]', banner).hidden = !d;
 }
 banner.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); }); // keep the target selection alive
@@ -1251,11 +1260,11 @@ banner.addEventListener('click', e => {
     dropTemp(R);
     const L = store.touch({ id: 'lk' + uid(), doc: R.id, src: R.linkSrc, dst: { parts: d.parts, quote: d.quote }, created: Date.now() });
     store.data.links.push(L);
-    if (!store.save()) { store.data.links.pop(); toast('Storage is full — the link was not saved 空間已滿'); return; }
+    if (!store.save()) { store.data.links.pop(); toast(t('linkNotSaved')); return; }
     R.linkSrc = R.linkDst = null; banner.hidden = true; document.body.classList.remove('link-mode');
     getSelection().removeAllRanges();
     R.repaint([...L.src.parts, ...L.dst.parts].map(p => p.c)); renderPanel();
-    toast('已連結 Linked — tap the underlined text to jump');
+    toast(t('linkedToast'));
   }
 });
 async function showParts(R, parts, cls, lid) {
@@ -1275,15 +1284,15 @@ async function followLink(el) {
   const dest = await showParts(R, toTarget ? L.dst.parts : L.src.parts, toTarget ? 'xt' : 'xl', L.id);
   if (innerWidth < 860 && R.sheetOpen()) R.closePanel();
   // Back returns to where the jump started
-  pill.hidden = false; pill.textContent = toTarget ? '← 返回 Back to the link' : '← 返回 Back';
+  pill.hidden = false; pill.textContent = toTarget ? '← ' + t('backToLink') : '← ' + t('back');
   pill.onclick = () => { pill.hidden = true; showParts(R, toTarget ? L.src.parts : L.dst.parts, toTarget ? 'xl' : 'xt', L.id).then(x => x?.focus({ preventScroll: true })); };
   dest?.focus({ preventScroll: true });
-  announce(toTarget ? 'Jumped to the linked passage. Back button available.' : 'Jumped back to the link source.');
+  announce(toTarget ? t('jumpedToLink') : t('jumpedBack'));
 }
 function removeLink(lid) {
   const R = reader; const i = store.data.links.findIndex(l => l.id === lid); if (i < 0) return;
   const [L] = store.data.links.splice(i, 1); store.tomb(lid); store.save();
-  R?.repaint([...L.src.parts, ...L.dst.parts].map(p => p.c)); renderPanel(); toast('連結已移除 Link removed');
+  R?.repaint([...L.src.parts, ...L.dst.parts].map(p => p.c)); renderPanel(); toast(t('linkRemoved'));
 }
 // custom context menu, only when text is selected in the reader (otherwise the browser's own menu)
 function closeCtx() { ctx.hidden = true; }
@@ -1304,8 +1313,8 @@ ctx.addEventListener('click', async e => {
   const b = e.target.closest('[data-ctx]'); if (!b) return; closeCtx();
   const s = pending || readSelection(); if (!s || !reader) return;
   if (b.dataset.ctx === 'link') { getSelection().removeAllRanges(); startLink({ parts: s.parts, quote: s.quote }); }
-  else if (b.dataset.ctx === 'hl') { addHighlight('yellow', s); getSelection().removeAllRanges(); announce('Highlighted'); }
-  else if (b.dataset.ctx === 'copy') { try { await navigator.clipboard.writeText(tidyCJK(getSelection().toString() || s.quote)); toast('已複製 Copied'); } catch { toast('Copy failed — use Ctrl/⌘+C'); } }
+  else if (b.dataset.ctx === 'hl') { addHighlight('yellow', s); getSelection().removeAllRanges(); announce(t('highlighted')); }
+  else if (b.dataset.ctx === 'copy') { try { await navigator.clipboard.writeText(tidyCJK(getSelection().toString() || s.quote)); toast(t('copied')); } catch { toast(t('copyFailed')); } }
 });
 addEventListener('scroll', () => { if (!ctx.hidden) closeCtx(); }, { passive: true });
 
@@ -1320,19 +1329,19 @@ function openCardDialog({ term = '', context = '', docId = null, card = null, or
   form.def.value = card ? card.def || '' : '';
   form.context.value = card ? card.context || '' : context;
   const d = docInfo(card ? card.docId : docId);
-  $('#cardSrc').textContent = d ? `Source: ${d.short}` : 'Source: added manually';
+  $('#cardSrc').textContent = t('source') + ': ' + (d ? d.short : t('addedManually'));
   form.dataset.doc = card ? card.docId || '' : docId || '';
-  $('#cardDlgTitle').textContent = card ? 'Edit flashcard 編輯單字卡' : 'Add to flashcards 加入單字卡';
+  $('#cardDlgTitle').textContent = card ? t('editCard') : t('addCard');
   $('#cardDelete').hidden = !card;
-  $('#lookupMsg').textContent = isEnglish(form.term.value) ? '' : 'Chinese / long phrases: type your own definition.';
+  $('#lookupMsg').textContent = isEnglish(form.term.value) ? '' : t('zhLongDefHint');
   // duplicate check for new cards (M2)
-  const t = form.term.value.trim().toLowerCase();
-  dupCard = card ? null : store.data.cards.find(c => c.term.trim().toLowerCase() === t) || null;
+  const termKey = form.term.value.trim().toLowerCase();
+  dupCard = card ? null : store.data.cards.find(c => c.term.trim().toLowerCase() === termKey) || null;
   $('#openDup').hidden = !dupCard;
-  $('#cardSave').textContent = dupCard ? 'Save anyway' : 'Save';
+  $('#cardSave').textContent = dupCard ? t('saveAnyway') : t('save');
   dlg.returnValue = '';
   dlg.showModal();
-  if (dupCard) $('#lookupMsg').textContent = `Already in your deck (box ${dupCard.box || 1}).`;
+  if (dupCard) $('#lookupMsg').textContent = t('alreadyInDeck', { n: dupCard.box || 1 });
   // auto lookup only for single English words; phrases keep the manual button (M10)
   if (!card && !dupCard && isEnglish(form.term.value) && form.term.value.trim().split(/\s+/).length === 1) lookup();
   else if (!card && !dupCard) form.def.focus();
@@ -1343,25 +1352,25 @@ form.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e
 form.addEventListener('submit', e => { e.preventDefault(); if (form.term.value.trim()) dlg.close('save'); });
 async function lookup() {
   const word = form.term.value.trim(); const msg = $('#lookupMsg');
-  if (!isEnglish(word)) { msg.textContent = 'Dictionary lookup works for English words; enter your own definition.'; return; }
-  if (!navigator.onLine) { msg.textContent = 'Offline — type your own definition 離線中，請自行填寫'; return; }
-  msg.textContent = 'Looking up…';
+  if (!isEnglish(word)) { msg.textContent = t('lookupEnglishOnly'); return; }
+  if (!navigator.onLine) { msg.textContent = t('lookupOffline'); return; }
+  msg.textContent = t('lookingUp');
   try {
     const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word.toLowerCase()));
-    if (!r.ok) throw new Error(r.status === 404 ? 'No dictionary entry found. Type your own definition.' : 'Lookup failed (' + r.status + ')');
+    if (!r.ok) { msg.textContent = r.status === 404 ? t('noDictEntry') : t('lookupFailed', { msg: r.status }); return; }
     const data = await r.json(); const e = data[0];
     const lines = [];
     const ph = e.phonetic || e.phonetics?.find(p => p.text)?.text; if (ph) lines.push(ph);
     for (const m of e.meanings.slice(0, 3)) for (const d of m.definitions.slice(0, 2)) lines.push(`(${m.partOfSpeech}) ${d.definition}`);
     if (!form.def.value.trim() || form.def.dataset.auto === '1') { form.def.value = lines.join('\n'); form.def.dataset.auto = '1'; }
-    msg.textContent = 'From dictionaryapi.dev, edit as you like.';
-  } catch (err) { msg.textContent = err.message.startsWith('No') || err.message.startsWith('Lookup') ? err.message : 'Offline or lookup unavailable. Type your own definition.'; }
+    msg.textContent = t('fromDict');
+  } catch (err) { msg.textContent = t('lookupUnavailable'); }
 }
 form.def.addEventListener('input', () => form.def.dataset.auto = '0');
 $('#lookupBtn').onclick = lookup;
-$('#cardDelete').onclick = () => { if (editing && confirm('Delete this card?')) { store.data.cards = store.data.cards.filter(c => c !== editing); store.tomb(editing.id); store.save();
+$('#cardDelete').onclick = () => { if (editing && confirm(t('confirmDeleteCard'))) { store.data.cards = store.data.cards.filter(c => c !== editing); store.tomb(editing.id); store.save();
     if (reader && editing.hlId) { const h = reader.hls().find(x => x.id === editing.hlId); if (h) reader.repaint(h.parts.map(p => p.c)); } /* N13 */
-    dlg.close('deleted'); toast('Card deleted'); if (location.hash.startsWith('#/cards')) renderCards(); updateBadge(); } };
+    dlg.close('deleted'); toast(t('cardDeleted')); if (location.hash.startsWith('#/cards')) renderCards(); updateBadge(); } };
 dlg.addEventListener('close', () => {
   form.def.dataset.auto = '0';
   if (dlg.returnValue !== 'save') { cardOrigin = null; return; }
@@ -1383,12 +1392,12 @@ dlg.addEventListener('close', () => {
     if (card.hlId && reader) { const h = reader.hls().find(x => x.id === card.hlId); if (h) reader.repaint(h.parts.map(p => p.c)); }
   }
   store.save(); updateBadge();
-  if (editing) toast('Card updated'); else toast('Added to flashcards', { label: 'View in deck', fn: () => { location.hash = '#/cards'; } });
+  if (editing) toast(t('cardUpdated')); else toast(t('cardAdded'), { label: t('viewInDeck'), fn: () => { location.hash = '#/cards'; } });
   if (location.hash.startsWith('#/cards')) renderCards();
 });
 
 // ---------- flashcards list ----------
-const SORTS = { newest: ['Newest', (a, b) => b.created - a.created], due: ['Next due', (a, b) => (a.due || 0) - (b.due || 0)], box: ['Box', (a, b) => (a.box || 1) - (b.box || 1) || (a.due || 0) - (b.due || 0)], az: ['A–Z', (a, b) => a.term.localeCompare(b.term, 'zh-Hant')] };
+const SORTS = { newest: { label: () => t('newest'), cmp: (a, b) => b.created - a.created }, due: { label: () => t('nextDue'), cmp: (a, b) => (a.due || 0) - (b.due || 0) }, box: { label: () => t('box'), cmp: (a, b) => (a.box || 1) - (b.box || 1) || (a.due || 0) - (b.due || 0) }, az: { label: () => 'A–Z', cmp: (a, b) => a.term.localeCompare(b.term, loc()) } };
 function renderCards() {
   const cards = store.data.cards;
   const filter = renderCards.filter || '';
@@ -1398,29 +1407,29 @@ function renderCards() {
   const docs = [...new Set(cards.map(c => c.docId).filter(Boolean))];
   const box = n => inDoc.filter(c => (c.box || 1) === n).length;
   view.innerHTML = `<div class="wrap">
-    <div class="deck-head"><h1 data-heading>Flashcards <span lang="zh-Hant">單字卡</span></h1>
-      <select class="field" id="deckFilter" style="width:auto" aria-label="Source"><option value="">All sources (${cards.length})</option>${docs.map(d => `<option value="${esc(d)}" ${d === filter ? 'selected' : ''}>${esc(docInfo(d)?.short || d)}</option>`).join('')}</select>
-      <button class="btn" id="newCard">＋ New card</button>
-      ${due ? `<a class="btn primary" id="reviewBtn" href="#/review/${encodeURIComponent(filter)}">Review (${due} due)</a>`
-        : `<a class="btn ghost" id="reviewBtn" href="#/review/${encodeURIComponent(filter)}" aria-disabled="true" title="Nothing due 目前無待複習">Review</a>`}</div>
-    ${inDoc.length ? `<div class="boxes">${[1, 2, 3, 4, 5].map(n => { const every = n === 1 ? 'every session' : `every ${BOX_DAYS[n]} day${BOX_DAYS[n] > 1 ? 's' : ''}`; return `<div title="Box ${n}: ${every}"><b>${box(n)}</b>Box ${n}<span class="every"> · ${every}</span></div>`; }).join('')}</div>` : ''}
-    ${inDoc.length ? `<div class="deck-tools"><input type="search" class="field" id="deckSearch" placeholder="搜尋 Search cards" aria-label="Search cards" value="${esc(renderCards.q || '')}">
-      <label class="hint">Sort <select class="field" id="deckSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label></div>
-    <table class="cards"><thead><tr><th>Term</th><th class="def">Definition</th><th>Source</th><th>Box</th><th>Next</th><th><span class="sr-only">Edit</span></th></tr></thead><tbody id="deckRows"></tbody></table>
-    <p class="empty" id="deckNone" hidden>No cards match. 沒有符合的單字卡。</p>` : `<p class="empty">No cards yet. In the reader, select a word or phrase and choose <b>＋ Card</b>. English words get a dictionary definition automatically; for Chinese terms 中文詞語, type your own.</p>`}
+    <div class="deck-head"><h1 data-heading>${t('cards')}</h1>
+      <select class="field" id="deckFilter" style="width:auto" aria-label="${t('source')}"><option value="">${t('allSources', { n: cards.length })}</option>${docs.map(d => `<option value="${esc(d)}" ${d === filter ? 'selected' : ''}>${esc(docInfo(d)?.short || d)}</option>`).join('')}</select>
+      <button class="btn" id="newCard">${t('newCard')}</button>
+      ${due ? `<a class="btn primary" id="reviewBtn" href="#/review/${encodeURIComponent(filter)}">${t('reviewDue', { n: due })}</a>`
+        : `<a class="btn ghost" id="reviewBtn" href="#/review/${encodeURIComponent(filter)}" aria-disabled="true" title="${t('nothingDue')}">${t('review')}</a>`}</div>
+    ${inDoc.length ? `<div class="boxes">${[1, 2, 3, 4, 5].map(n => { const every = n === 1 ? t('everySession') : t('everyNDays', { n: BOX_DAYS[n], s: sOne(BOX_DAYS[n]) }); return `<div title="${t('boxNTitle', { n, every })}"><b>${box(n)}</b>${t('boxN', { n })}<span class="every"> · ${every}</span></div>`; }).join('')}</div>` : ''}
+    ${inDoc.length ? `<div class="deck-tools"><input type="search" class="field" id="deckSearch" placeholder="${t('searchCards')}" aria-label="${t('searchCards')}" value="${esc(renderCards.q || '')}">
+      <label class="hint">${t('sortBy')} <select class="field" id="deckSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${v.label()}</option>`).join('')}</select></label></div>
+    <table class="cards"><thead><tr><th>${t('term')}</th><th class="def">${t('definition')}</th><th>${t('source')}</th><th>${t('box')}</th><th>${t('next')}</th><th><span class="sr-only">${t('edit')}</span></th></tr></thead><tbody id="deckRows"></tbody></table>
+    <p class="empty" id="deckNone" hidden>${t('noCardsMatch')}</p>` : `<p class="empty">${t('noCardsLong')}</p>`}
     ${dataRow(true)}
-    <p class="hint" style="margin-top:18px">Leitner system: “Known” moves a card up one box (reviewed less often); “Again” sends it back to box 1 and brings it back tomorrow. Only your first answer in a session counts.</p>
+    <p class="hint" style="margin-top:18px">${t('leitnerHint')}</p>
   </div>`;
   $('#deckFilter').onchange = e => { renderCards.filter = e.target.value; renderCards(); };
   $('#newCard').onclick = () => openCardDialog({ docId: filter || null });
   wireDataRow(view);
-  const rb = $('#reviewBtn'); if (rb.getAttribute('aria-disabled') === 'true') rb.onclick = e => { e.preventDefault(); const n = nextDue(inDoc); toast(n ? `Nothing due 目前無待複習 · next: ${dayLabel(n.t)} · ${n.n} card${n.n === 1 ? '' : 's'}` : 'No cards yet 尚無單字卡'); };
+  const rb = $('#reviewBtn'); if (rb.getAttribute('aria-disabled') === 'true') rb.onclick = e => { e.preventDefault(); const n = nextDue(inDoc); toast(n ? t('nothingDueNext', { when: dayLabel(n.t), n: n.n, s: sOne(n.n) }) : t('noCardsYet')); };
   const rows = $('#deckRows'); if (!rows) return;
   const fill = () => {
     if (!rows.isConnected) return; // P11: the page was left while the search was debouncing
     const q = (renderCards.q || '').trim().toLowerCase();
-    const shown = inDoc.filter(c => !q || (c.term + ' ' + (c.def || '') + ' ' + (c.context || '')).toLowerCase().includes(q)).sort(SORTS[sort][1]);
-    rows.innerHTML = shown.map(c => `<tr data-id="${c.id}" tabindex="0" aria-label="Edit card ${esc(c.term)}"><td class="term">${esc(c.term)}</td><td class="def">${esc((c.def || '—').slice(0, 140))}</td><td class="hint src">${esc(docInfo(c.docId)?.short || c.docTitle || '—')}</td><td class="box">${c.box || 1}</td><td class="hint next">${fmtDue(c)}</td><td class="edit">Edit ›</td></tr>`).join('');
+    const shown = inDoc.filter(c => !q || (c.term + ' ' + (c.def || '') + ' ' + (c.context || '')).toLowerCase().includes(q)).sort(SORTS[sort].cmp);
+    rows.innerHTML = shown.map(c => `<tr data-id="${c.id}" tabindex="0" aria-label="${t('editCardAria', { term: esc(c.term) })}"><td class="term">${esc(c.term)}</td><td class="def">${esc((c.def || '—').slice(0, 140))}</td><td class="hint src">${esc(docInfo(c.docId)?.short || c.docTitle || '—')}</td><td class="box">${c.box || 1}</td><td class="hint next">${fmtDue(c)}</td><td class="edit">${t('editCardRow')}</td></tr>`).join('');
     const none = $('#deckNone'); if (none) none.hidden = !!shown.length;
     $$('tr[data-id]', rows).forEach(tr => {
       const open = () => openCardDialog({ card: store.data.cards.find(c => c.id === tr.dataset.id) });
@@ -1444,38 +1453,39 @@ function renderReview(docId) {
   const pool = store.data.cards.filter(c => !docId || c.docId === docId);
   let queue = pool.filter(c => isDue(c)).sort(() => Math.random() - .5);
   const seen = new Set(), againSet = new Set();
-  const title = docId ? (docInfo(docId)?.short || '') : 'All cards';
+  const allTitle = t('allCards');
+  const title = docId ? (docInfo(docId)?.short || '') : allTitle;
   const show = () => {
     if (!queue.length) {
       // P6: centred finished / caught-up / empty states with the next review day
-      const nx = nextDue(pool), next = nx ? `下次 Next: ${dayLabel(nx.t)} · ${nx.n} card${nx.n === 1 ? '' : 's'}` : '';
-      const [head, line] = !pool.length ? ['尚無單字卡 · No cards yet', 'Select a word in any text and choose ＋ Card.']
-        : seen.size ? ['今日完成 · Session complete', `${seen.size} card${seen.size === 1 ? '' : 's'}${againSet.size ? ` · ${againSet.size} to see again tomorrow` : ''}`]
-        : ['今日無待複習 · All caught up', title === 'All cards' ? '' : esc(title)];
+      const nx = nextDue(pool), next = nx ? t('nextCards', { when: dayLabel(nx.t), n: nx.n, s: sOne(nx.n) }) : '';
+      const [head, line] = !pool.length ? [t('noCardsYet'), t('noCardsHint')]
+        : seen.size ? [t('sessionComplete'), t('cardsReviewed', { n: seen.size, s: sOne(seen.size) }) + (againSet.size ? t('seeAgainTomorrow', { n: againSet.size }) : '')]
+        : [t('allCaughtUp'), title === allTitle ? '' : esc(title)];
       view.innerHTML = `<div class="review"><div class="done">${ENSO}<h1 data-heading>${head}</h1><hr class="seal-rule">
         ${line ? `<p>${line}</p>` : ''}${next ? `<p class="hint next">${next}</p>` : ''}
-        <div class="row center"><a class="btn primary" href="#/cards">Back to cards</a>${pool.length ? `<button class="btn ghost" id="all">Review all ${pool.length} anyway</button>` : ''}</div></div></div>`;
+        <div class="row center"><a class="btn primary" href="#/cards">${t('backToCards')}</a>${pool.length ? `<button class="btn ghost" id="all">${t('reviewAllAnyway', { n: pool.length })}</button>` : ''}</div></div></div>`;
       const a = $('#all'); if (a) a.onclick = () => { queue = pool.slice().sort(() => Math.random() - .5); show(); };
       reviewKey = null; updateBadge(); return;
     }
     const c = queue[0];
     const ctx = esc(c.context || '').replace(new RegExp(esc(c.term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<b>${m}</b>`);
     view.innerHTML = `<div class="review">
-      <div class="row"><a class="btn small ghost" href="#/cards">← Cards</a><span class="grow"></span><span class="hint">${esc(title)} · ${queue.length} left · box ${c.box || 1}</span></div>
-      <div class="flip" id="flip" tabindex="0" role="button" aria-pressed="false" aria-label="Flashcard: ${esc(c.term)}. Press Space to show the answer">
+      <div class="row"><a class="btn small ghost" href="#/cards">← ${t('cardsShort')}</a><span class="grow"></span><span class="hint">${t('cardsLeftBox', { title: esc(title), n: queue.length, box: c.box || 1 })}</span></div>
+      <div class="flip" id="flip" tabindex="0" role="button" aria-pressed="false" aria-label="${t('flashcardAria', { term: esc(c.term) })}">
         <div class="flip-inner">
-          <div class="face front"><div class="term">${esc(c.term)}</div><div class="src">${esc(docInfo(c.docId)?.short || c.docTitle || '')}</div><div class="hint">Tap or press space to flip</div></div>
+          <div class="face front"><div class="term">${esc(c.term)}</div><div class="src">${esc(docInfo(c.docId)?.short || c.docTitle || '')}</div><div class="hint">${t('flipHint')}</div></div>
           <div class="face back"><div class="term" style="font-size:26px">${esc(c.term)}</div>
-            <div class="def">${esc(c.def || '(no definition yet — click Edit to add one)')}</div>
+            <div class="def">${esc(c.def || t('noDefYet'))}</div>
             ${c.context ? `<div class="ctx">${ctx}</div>` : ''}<div class="src">${esc(docInfo(c.docId)?.short || '')}</div></div>
         </div></div>
-      <div class="grade" id="grade" style="visibility:hidden"><button class="btn" id="again">↺ Again <span class="hint kbd">(1)</span></button><button class="btn primary" id="known">✓ Known <span class="hint kbd">(2)</span></button></div>
-      <div class="row" style="justify-content:center;margin-top:14px"><button class="btn small ghost" id="edit">Edit card</button></div></div>`;
+      <div class="grade" id="grade" style="visibility:hidden"><button class="btn" id="again">${t('againBtn')} <span class="hint kbd">(1)</span></button><button class="btn primary" id="known">${t('knownBtn')} <span class="hint kbd">(2)</span></button></div>
+      <div class="row" style="justify-content:center;margin-top:14px"><button class="btn small ghost" id="edit">${t('editCardBtn')}</button></div></div>`;
     const flip = $('#flip');
     const doFlip = () => {
       const on = flip.classList.toggle('flipped'); $('#grade').style.visibility = on ? 'visible' : 'hidden';
       flip.setAttribute('aria-pressed', String(on));
-      if (on) announce(`${c.term}: ${c.def || 'no definition yet'}. Press 1 for Again, 2 for Known.`);
+      if (on) announce(t('cardAnswerAria', { term: c.term, def: c.def || t('noDefShort') }));
     };
     flip.onclick = doFlip;
     if (matchMedia('(pointer:fine)').matches) flip.focus({ preventScroll: true });
@@ -1499,5 +1509,18 @@ function renderReview(docId) {
   show();
 }
 document.addEventListener('keydown', e => { if (location.hash.startsWith('#/review') && reviewKey) reviewKey(e); });
+
+function refreshUiLang() {
+  applyChrome();
+  applyTop(/^#\/read\//.test(location.hash));
+  syncFullscreenBtns();
+  const h = location.hash || '#/library';
+  const [, name, arg] = h.split('/');
+  if (name === 'read' && arg) route();
+  else if (name === 'cards') renderCards();
+  else if (name === 'review') renderReview(arg ? decodeURIComponent(arg) : null);
+  else renderLibrary();
+  if (name !== 'read') document.title = name === 'cards' ? t('titleCards') : name === 'review' ? t('titleReview') : t('titleLibrary');
+}
 
 route();
