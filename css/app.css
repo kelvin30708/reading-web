@@ -1245,6 +1245,9 @@ html.ink-lock,html.ink-lock body{overflow:hidden;overscroll-behavior:none;height
 /* Opening draw: the figure snaps to its unlit level (strokes are still zero-length), then the
    strokes run on the JS clock (0.35s→2.95s 佛, 0.85s→2.85s disciple, eased as one figure). */
 .ink-speakers.is-writing .ink-fig:not(.is-kept){transition:none}
+/* rw-v30: a figure that stays on stage (is-kept: 佛 while a disciple is drawn on) keeps both its line and wash layers during the draw */
+.ink-speakers.is-writing .ink-fig.is-kept .fig-line-full{opacity:1}
+.ink-speakers.is-writing .ink-fig.is-kept .fig-wash{opacity:var(--wash,1)}
 .ink-speakers.is-clearing .ink-fig{opacity:0 !important;filter:none !important;transition-duration:.9s}
 
 /* 佛: large, upper-left, always translucent, never a glow. Aspect 1101/834 ≈ 1.32.

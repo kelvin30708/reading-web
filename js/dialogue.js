@@ -1744,6 +1744,12 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     }
   }
   const fenKey = i => { const f = fenOf(i); return f && turns[f.open] ? R.id + '|' + turns[f.open][1] : ''; };
+  // rw-v30: has this figure (佛 / 須菩提 / 阿難 — each is its own pose) been shown yet in this session? The FIRST appearance of
+  // each is line-drawn (when it appears on a 分 title); later appearances keep the crossfade / stay behaviour. A figure that settled
+  // in without a draw (mid-分 landing, scrub) counts as seen — it cannot be drawn afterwards.
+  const figKey = n => R.id + '|fig:' + n;
+  const figSeen = n => FIG_PLAYED.has(figKey(n));
+  const markFigsSeen = () => { if (spkEl) spkEl.querySelectorAll('.ink-fig.is-in').forEach(f => FIG_PLAYED.add(figKey(f.dataset.fig))); };
   const clearBound = () => { tBound.forEach(clearTimeout); tBound = []; };
   const stageHasFigs = () => !!(spkEl && spkEl.querySelector('.ink-fig.is-in') && !spkEl.classList.contains('is-clearing'));
   // Does landing on page i (with how) play its 分's opening? Only on the 分's title page, once per session,
@@ -1790,21 +1796,27 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       }
     }
     // Figures: full redraw only at 分一／分二 (or onto an empty stage); 分十四／三十二 redraw the disciple; else nothing draws.
-    const figMode = !play ? '' : (fenOf(i).redrawBuddha || !stageHasFigs()) ? 'all' : FEN_REDRAW_DISCIPLE.includes(no) ? 'disciple' : '';
+    // rw-v30: a disciple who has not been on stage yet this session is drawn on at his first 分 title even when 佛 stays
+    // (alone → no 0.85s offset; together with 佛 ('all') the usual offset applies).
+    const discNew = play && !!spkEl && isFenOpen(i) && !figSeen(fenCompanion(i));
+    const figMode = !play ? '' : (fenOf(i).redrawBuddha || !stageHasFigs()) ? 'all' : (FEN_REDRAW_DISCIPLE.includes(no) || discNew) ? 'disciple' : '';
+    const discDelay = discNew ? 0 : FIG_DRAW.disciple.delay;
     const hadFigs = stageHasFigs();
     paint(); paintSpeakers();
-    // Reduced motion: figures arriving at a 分 fade in slowly (1.2s) instead of drawing.
-    if (spkEl && reduced() && !hadFigs && spkEl.querySelector('.ink-fig.is-in')) {
+    const firstShown = spkEl ? [...spkEl.querySelectorAll('.ink-fig.is-in')].filter(f => !figSeen(f.dataset.fig)).length : 0;
+    // Reduced motion: figures arriving at a 分 (or a figure showing for the first time) fade in slowly (1.2s) instead of drawing.
+    if (spkEl && reduced() && (!hadFigs || firstShown) && spkEl.querySelector('.ink-fig.is-in')) {
       spkEl.classList.add('is-entering');
       tBound.push(setTimeout(() => spkEl && spkEl.classList.remove('is-entering'), 1400));
     }
     // The figure draw runs on its own fixed clock; the calligraphy keeps its writeMs.
-    syncFigAnim(how, el, figMode);
+    syncFigAnim(how, el, figMode, discDelay);
+    markFigsSeen();
     const iconDraw = syncIcon(no, play, how);
     yieldFaces();
     if (opening) FIG_PLAYED.add(fenKey(i));
     if (play) {
-      const ends = [figMode === 'all' ? FIG_DRAW_END : figMode === 'disciple' ? FIG_DRAW.disciple.delay + FIG_DRAW.disciple.dur : 0,
+      const ends = [figMode === 'all' ? FIG_DRAW_END : figMode === 'disciple' ? discDelay + FIG_DRAW.disciple.dur : 0,
         iconDraw ? FEN_ICONS[no].end : 0, FEN_LINE_ONLY.includes(no) ? 1550 : 0];
       const drawEnd = Math.max(...ends);
       figDrawing = drawEnd > 0;
@@ -2014,7 +2026,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
 
   // Strokes are scheduled on the fixed figure clock (see FIG_DRAW), eased as one figure.
   // ms=0 parks every figure (finished, nothing running).
-  function armFigStrokes(root, draw) {
+  function armFigStrokes(root, draw, disDelay) {
     const figs = draw ? root.querySelectorAll('.ink-fig.is-in:not(.is-kept)') : root.querySelectorAll('.ink-fig');
 
     figs.forEach(fig => {
@@ -2027,7 +2039,8 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
         });
         return;
       }
-      const cfg = fig.dataset.fig === 'buddha' ? FIG_DRAW.buddha : FIG_DRAW.disciple;
+      const cfg0 = fig.dataset.fig === 'buddha' ? FIG_DRAW.buddha : FIG_DRAW.disciple;
+      const cfg = (fig.dataset.fig !== 'buddha' && disDelay != null) ? { ...cfg0, delay: disDelay } : cfg0;
       const lens = paths.map(p => (p.__len ??= p.getTotalLength())); // cached: getTotalLength on every stroke costs a long frame at 4× throttle
       const total = lens.reduce((a, b) => a + b, 0) || 1;
       let acc = 0;
@@ -2052,7 +2065,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   // (kept for tests / tools) would landing here with `how` redraw figures?
   function shouldDrawFigs(how, i) {
     if (!opensFen(how === 'land' ? 'land' : how, i) || reduced()) return false;
-    return !!fenOf(i).redrawBuddha || !stageHasFigs() || FEN_REDRAW_DISCIPLE.includes(fenNo(i));
+    return !!fenOf(i).redrawBuddha || !stageHasFigs() || FEN_REDRAW_DISCIPLE.includes(fenNo(i)) || !figSeen(fenCompanion(i));
   }
   function finishFigAnim() {
     if (!spkEl) return;
@@ -2064,7 +2077,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     spkEl.dataset.inked = '1';
   }
   // figMode: 'all' (佛 + disciple draw), 'disciple' (佛 stays, is-kept; the disciple redraws), '' (nothing draws).
-  function syncFigAnim(how, el, figMode) {
+  function syncFigAnim(how, el, figMode, discDelay) {
     if (!spkEl) return;
     const draw = !!figMode && el && el.classList.contains('writing');
     spkEl.classList.remove('is-dim');
@@ -2088,7 +2101,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     spkEl.querySelectorAll('.ink-fig').forEach(f => f.classList.toggle('is-kept', figMode === 'disciple' && f.dataset.fig === 'buddha'));
     spkEl.classList.remove('is-drawn');
     spkEl.classList.add('is-writing');
-    armFigStrokes(spkEl, true);
+    armFigStrokes(spkEl, true, discDelay);
     spkEl.dataset.inked = '0';
     requestAnimationFrame(() => {
       if (R.dead || cur() !== el) return;
@@ -2127,10 +2140,13 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       // disciple: crossfade only when the next 分's person / pose differs (or the next opening redraws him)
       const nc = nextI != null ? fenCompanion(nextI) : '';
       const redrawDis = nextI != null && FEN_REDRAW_DISCIPLE.includes(fenNo(nextI)) && !FIG_PLAYED.has(fenKey(nextI));
+      // rw-v30: a disciple who has never been on stage is not crossfaded in here — the old one fades out and the new one is
+      // line-drawn when the title mounts.
+      const firstIn = nextI != null && !!nc && !figSeen(nc) && !FIG_PLAYED.has(fenKey(nextI));
       spkEl.querySelectorAll('.ink-fig:not([data-fig="buddha"])').forEach(f => {
         const want = f.dataset.fig === nc;
         if (redrawDis && want) f.classList.add('is-out');
-        if (nc) f.classList.toggle('is-in', want);
+        if (nc) f.classList.toggle('is-in', want && !firstIn);
       });
       el.classList.add('is-slow');
       tOut = setTimeout(run, TITLE_OUT_MS + FIG_EMPTY_MS);
