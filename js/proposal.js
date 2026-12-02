@@ -146,7 +146,7 @@ function petalCount(pin, how) {
   if (how !== 'scrub' && !scrubbedPins.has(pin)) return 2;
   return 1;
 }
-function fallPetals(n) {
+function fallPetals(n, silent) {
   const stage = document.querySelector('#dlgStage');
   const moon = ensureMoon() || stage?.querySelector('.ink-moon');
   if (!stage) return;
@@ -172,7 +172,7 @@ function fallPetals(n) {
   const count = Math.max(1, Math.min(3, n));
   for (let i = 0; i < count; i++) {
     const p = document.createElement('span');
-    p.className = 'plum-petal';
+    p.className = 'plum-petal' + (silent ? ' is-silent' : '');
     p.style.setProperty('--x0', x0 + 'px');
     p.style.setProperty('--y0', y0 + 'px');
     p.style.setProperty('--x1', (x0 + (i - 1) * 14) + 'px');
@@ -201,6 +201,15 @@ function onLotusPin(ev) {
   const { pin, how, already } = ev.detail || {};
   if (!pin || already) return;
   const n = petalCount(pin, how);
+  // 寧靜 last page of a 分 (1, 5, 26, 32): no flight on the page; the petals settle silently inside the dissolve.
+  const stg = document.querySelector('#dlgStage');
+  if (stg && stg.classList.contains('is-quiet')) {
+    const onLeave = () => { document.removeEventListener('rw:dlg-leave', onLeave); document.removeEventListener('rw:dlg-page', onPage); fallPetals(n, true); };
+    const onPage = () => { document.removeEventListener('rw:dlg-leave', onLeave); document.removeEventListener('rw:dlg-page', onPage); };
+    document.addEventListener('rw:dlg-leave', onLeave);
+    setTimeout(() => document.addEventListener('rw:dlg-page', onPage), 0);
+    return;
+  }
   const startIn = reduced() ? 0 : (GLOW_MS + PETAL_AFTER_GLOW);
   setTimeout(() => {
     fallPetals(n);
@@ -641,6 +650,8 @@ function nearChrome(x, y, pad = 8) {
 function spawnRipple(x, y, size, extraClass) {
   const stage = document.querySelector('#dlgStage');
   if (!stage) return null;
+  // quietTapRipple (DLG_CONFIG, pending Kelvin): false = no ripple on 寧靜 pages.
+  if (stage.classList.contains('is-quiet') && stage.dataset.quietRipple === '0') return null;
   let layer = stage.querySelector('.ink-ripple-layer');
   if (!layer) {
     layer = document.createElement('div');

@@ -57,6 +57,14 @@ html[data-shichen~="night"][data-shichen~="full"] .ink-moon{
   100%{transform:translate3d(var(--x1,8px),var(--y1,80vh),0) rotate(var(--r1,50deg));opacity:0}
 }
 @keyframes petal-sway{from{transform:translateX(-18px)}to{transform:translateX(18px)}}
+/* 寧靜 分末: petals settle in place during the 900ms dissolve — no flight, no sway */
+.plum-petal.is-silent{animation:petal-settle .9s cubic-bezier(.4,0,.2,1) both}
+.plum-petal.is-silent i{animation:none}
+@keyframes petal-settle{
+  0%{transform:translate3d(var(--x0,0px),var(--y0,0px),0) rotate(var(--r0,-10deg));opacity:0}
+  40%{opacity:.6}
+  100%{transform:translate3d(var(--x0,0px),calc(var(--y0,0px) + 14px),0) rotate(var(--r0,-10deg));opacity:0}
+}
 
 /* ---------- 留一幀 ---------- */
 .keep-frame-btn{

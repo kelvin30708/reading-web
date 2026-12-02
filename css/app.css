@@ -1051,6 +1051,7 @@ html.ink-lock,html.ink-lock body{overflow:hidden;overscroll-behavior:none;height
 @keyframes ink-stamp{0%{opacity:0;transform:scale(1.55)}55%{opacity:1;transform:scale(.93)}100%{opacity:.9;transform:scale(1)}}
 /* dissolving into the dark */
 .ink-pass.out{animation:ink-out .72s ease-in both}
+.ink-pass.k-t.out,.ink-pass.out.is-slow{animation:ink-out .9s cubic-bezier(.4,0,.2,1) both}
 @keyframes ink-out{0%{opacity:1;filter:blur(0);-webkit-filter:blur(0)}100%{opacity:0;filter:blur(7px);-webkit-filter:blur(7px);transform:translateY(-6px)}}
 .ink-pass.done.fade{animation:ink-fade .55s ease-out both}
 @keyframes ink-fade{from{opacity:0;filter:blur(5px);-webkit-filter:blur(5px)}to{opacity:1;filter:blur(0);-webkit-filter:blur(0)}}
@@ -1191,7 +1192,7 @@ html.ink-lock,html.ink-lock body{overflow:hidden;overscroll-behavior:none;height
   .ink-pass.writing{animation:ink-fade-s .5s ease-out both}
   .ink-pass.writing .ch{color:var(--ink-c);text-shadow:var(--tsh)}
   .ink-pass.writing .ink-seal{animation:none;opacity:.9}
-  .ink-pass.out{animation:ink-out-s .26s linear both}
+  .ink-pass.out,.ink-pass.k-t.out{animation:ink-out-s .26s linear both}
   .ink-pass.done.fade{animation:ink-fade-s .4s linear both}
   .ink.show-hint .ink-hint{animation:none;opacity:.7}
   .ink.show-hint .ink-edge{animation:none;opacity:.4}
@@ -1221,84 +1222,119 @@ html.ink-lock,html.ink-lock body{overflow:hidden;overscroll-behavior:none;height
 /* ---- speaker figures (金剛經 對話 only) ---- */
 /* Spatial composition (space2): large translucent teaching 佛 in the upper
    background, allowed to overlap the calligraphy (behind the text). Small
-   disciple lower-right. No halo, shaft, or energy glow on 佛. */
+   disciple lower-right. No halo, shaft, or energy glow on 佛.
+   Draw-on only at the opening of each 分; later pages keep finished ink and
+   only crossfade who is lit. Never use display:none — it jumps and flashes. */
 .ink-speakers{position:absolute;z-index:1;inset:0;display:block;
   pointer-events:none;padding:0}
-.ink-fig{position:absolute;display:none;color:rgba(240,231,213,.92);opacity:.4;
-  transition:opacity .55s ease,filter .55s ease,color .55s ease;
-  will-change:opacity,filter}
-.ink-fig.is-in{display:block}
+.ink-fig{position:absolute;display:block;color:rgba(240,231,213,.92);opacity:0;
+  --wash:1;
+  transition:opacity .68s cubic-bezier(.4,0,.2,1),filter .68s cubic-bezier(.4,0,.2,1),color .68s cubic-bezier(.4,0,.2,1);
+  will-change:opacity,filter;pointer-events:none}
 .ink-fig img,.ink-fig .fig-svg{width:100%;height:100%;display:block;object-fit:contain;object-position:center bottom;pointer-events:none;
   -webkit-user-drag:none;user-select:none}
 .ink-fig[data-fig="buddha"] img,.ink-fig[data-fig="buddha"] .fig-svg{object-position:left top}
 .ink-fig .fig-svg{overflow:visible}
-.ink-fig .fig-line-full,.ink-fig .fig-wash{opacity:0}
-.ink-speakers.is-drawn .fig-line-full,.ink-speakers.is-drawn .fig-wash,
-.ink-speakers:not(.is-writing) .fig-line-full,.ink-speakers:not(.is-writing) .fig-wash{opacity:1;transition:opacity .6s ease}
-.ink-speakers.is-writing .fig-line-full,.ink-speakers.is-writing .fig-wash{opacity:0;transition:none}
-.ink-speakers.is-writing .fig-draw{animation:fig-draw var(--fig-draw-ms,1.4s) linear both}
-@keyframes fig-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.ink-fig .fig-line-full{opacity:0;transition:opacity .7s cubic-bezier(.4,0,.2,1)}
+.ink-fig .fig-wash{opacity:0;transition:opacity .68s cubic-bezier(.4,0,.2,1)}
+.ink-speakers.is-drawn .fig-line-full,
+.ink-speakers:not(.is-writing) .fig-line-full{opacity:1}
+.ink-speakers.is-drawn .fig-wash,
+.ink-speakers:not(.is-writing) .fig-wash{opacity:var(--wash,1)}
+.ink-speakers.is-writing .ink-fig:not(.is-kept) .fig-line-full,.ink-speakers.is-writing .ink-fig:not(.is-kept) .fig-wash{opacity:0;transition:none}
+/* Opening draw: the figure snaps to its unlit level (strokes are still zero-length), then the
+   strokes run on the JS clock (0.35s→2.95s 佛, 0.85s→2.85s disciple, eased as one figure). */
+.ink-speakers.is-writing .ink-fig:not(.is-kept){transition:none}
+.ink-speakers.is-clearing .ink-fig{opacity:0 !important;filter:none !important;transition-duration:.9s}
 
-/* 佛: large, upper-left, always translucent, never a glow. Aspect 1101/834 ≈ 1.32 */
-.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"],
-.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"]{
+/* 佛: large, upper-left, always translucent, never a glow. Aspect 1101/834 ≈ 1.32.
+   Unlit .30 / lit .76 — crossfade 680ms. */
+.ink-fig[data-fig="buddha"]{
   left:-9vw;top:calc(env(safe-area-inset-top,0px) + 20px);
   width:min(105vw,540px);height:calc(min(105vw,540px) * 1.32);
-  opacity:.58;
   -webkit-mask-image:linear-gradient(to bottom,#000 70%,transparent 100%);
   mask-image:linear-gradient(to bottom,#000 70%,transparent 100%);
   filter:none}
-.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"].is-on,
-.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"].is-on{
-  opacity:.78;filter:none}
+.ink-fig[data-fig="buddha"].is-in{opacity:.30}
+.ink-fig[data-fig="buddha"].is-on{opacity:.76;filter:none}
+.ink-speakers.is-dim .ink-fig[data-fig="buddha"].is-on{opacity:.30}
 
-/* Disciple: small, lower-right, in front within the speakers layer */
-.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"],
-.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{
-  right:max(2px, env(safe-area-inset-right,0px));
-  bottom:calc(48px + env(safe-area-inset-bottom,0px));
-  opacity:.4;z-index:1}
-.ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"]{
-  width:clamp(148px,47vw,210px);height:clamp(190px,60vw,270px)}
-.ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{
-  width:clamp(160px,51vw,230px);height:clamp(206px,66vw,296px)}
-
-.ink-fig.is-on:not([data-fig="buddha"]){opacity:1;color:#f3e6d0}
-.ink-speakers.is-drawn .ink-fig.is-on:not([data-fig="buddha"]),
-.ink-speakers:not(.is-writing) .ink-fig.is-on:not([data-fig="buddha"]){
-  filter:drop-shadow(0 0 8px rgba(224,119,90,.5)) drop-shadow(0 0 18px rgba(168,68,42,.38));
-  transition:opacity .55s ease,filter .55s ease,color .55s ease}
+/* Disciples share one lower-right slot so 須菩提 ↔ 阿難 can crossfade in place.
+   Unlit .26 is lines only (wash almost off); lit .88 gets the wash back and a faint paper-white halo (no orange). */
+.ink-fig[data-fig="subhuti"],
+.ink-fig[data-fig="ananda"]{
+  right:-26px;
+  bottom:calc(22px + env(safe-area-inset-bottom,0px));
+  width:clamp(150px,47vw,212px);height:clamp(192px,60vw,272px);
+  z-index:1;--wash:.18}
+.ink-fig[data-fig="subhuti"].is-in,
+.ink-fig[data-fig="ananda"].is-in{opacity:.26}
+.ink-fig[data-fig="subhuti"].is-on,
+.ink-fig[data-fig="ananda"].is-on{opacity:.88;color:#f3e6d0;--wash:1;
+  filter:drop-shadow(0 0 8px rgba(240,231,213,.12))}
+.ink-speakers.is-dim .ink-fig[data-fig="subhuti"].is-on,
+.ink-speakers.is-dim .ink-fig[data-fig="ananda"].is-on{opacity:.26;--wash:.18;filter:none}
 
 /* Calligraphy stays above 佛 so overlapping glyphs remain legible.
    Do not grow .ink-field padding: typography (large size, unsplit protected
    terms) must keep the same field as a stage without figures. */
 .ink.has-speakers .ink-field,
 .ink.has-speakers.has-lotus .ink-field{z-index:2}
+/* ---- final design (storyboard v4.1) ---- */
+/* 分十四／三十二: the disciple fades out in the boundary before he is redrawn. */
+.ink-speakers .ink-fig.is-out{opacity:0 !important;transition-duration:.9s}
+/* 分五: 佛 line-only — only the wash layer moves (out 1.2s from 0.35s; back 900ms at 分六). */
+.ink-fig[data-fig="buddha"] .fig-wash{transition:opacity .9s cubic-bezier(.4,0,.2,1)}
+.ink-speakers.is-lineonly .ink-fig[data-fig="buddha"] .fig-wash{opacity:0 !important;transition:opacity 1.2s cubic-bezier(.4,0,.2,1) .35s}
+/* 寧靜 pages: nobody lit; 佛 .22, disciple .20, icon .22; settle inside the 900ms dissolve. */
+.ink-speakers.is-quiet .ink-fig{transition-duration:.9s;transition-timing-function:cubic-bezier(.4,0,.2,1)}
+.ink-speakers.is-quiet .ink-fig[data-fig="buddha"].is-in{opacity:.22;filter:none}
+.ink-speakers.is-quiet .ink-fig[data-fig="subhuti"].is-in,
+.ink-speakers.is-quiet .ink-fig[data-fig="ananda"].is-in{opacity:.20;--wash:.18;filter:none}
+/* freeze ambient motion on 寧靜 pages (mist drift, moon breath / glow, petal sway) */
+.ink.is-quiet .ink-cloud{animation-play-state:paused}
+.ink.is-quiet .ink-moon{animation:none !important}
+/* jumps / revisits land in the settled state */
+.ink-speakers.is-snap .ink-fig,.ink-speakers.is-snap .ink-fig *,.ink-speakers.is-snap .ink-icon,.ink-icon.is-snap{transition:none !important}
+
+/* a disciple whose face would sit under this page's calligraphy steps back */
+.ink-speakers .ink-fig.is-in.is-face-yield{opacity:.10 !important;--wash:0;filter:none}
+/* per-分 opening icon: hairline #f0e7d5, same layer as the figures (under the text, over the mist) */
+.ink-icon{position:absolute;left:14px;top:60%;width:72px;height:72px;display:block;overflow:visible;pointer-events:none;
+  opacity:.22;transition:opacity .6s cubic-bezier(.4,0,.2,1);z-index:1}
+.ink-icon.is-drawing{opacity:.30}
+.ink-icon.is-leaving{opacity:0 !important;transition:opacity .9s cubic-bezier(.4,0,.2,1)}
+.ink-icon.is-yield{opacity:0 !important;transition:opacity .68s cubic-bezier(.4,0,.2,1)}
+.ink-icon.is-line{overflow:hidden}
+/* 分29: opacity lives on the dot (fill .45) and halo; the <svg> stays at 1 */
+.ink-icon.is-dot,.ink-icon.is-dot.is-drawing{opacity:1}
 @media (min-width:860px){
-  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"],
-  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"]{
+  .ink-fig[data-fig="buddha"]{
     left:max(-40px, calc(50% - 560px));
     top:calc(env(safe-area-inset-top,0px) + 28px);
     width:min(46vw,680px,58vh);height:calc(min(46vw,680px,58vh) * 1.32)}
-  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"]{width:220px;height:282px;
-    right:max(20px, env(safe-area-inset-right,0px))}
-  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{width:240px;height:310px;
-    right:max(20px, env(safe-area-inset-right,0px))}
+  .ink-fig[data-fig="subhuti"],
+  .ink-fig[data-fig="ananda"]{width:230px;height:295px;bottom:calc(22px + env(safe-area-inset-bottom,0px));
+    right:max(14px, env(safe-area-inset-right,0px))}
 }
 @media (max-height:619px){
-  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="buddha"],
-  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="buddha"]{
+  .ink-fig[data-fig="buddha"]{
     left:-6vw;top:calc(env(safe-area-inset-top,0px) + 8px);
     width:min(70vw,320px);height:calc(min(70vw,320px) * 1.32)}
-  .ink-speakers[data-mode="dialogue"] .ink-fig[data-fig="subhuti"]{
-    width:110px;height:140px;bottom:calc(28px + env(safe-area-inset-bottom,0px))}
-  .ink-speakers[data-mode="ananda"] .ink-fig[data-fig="ananda"]{
-    width:120px;height:154px;bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+  .ink-fig[data-fig="subhuti"],
+  .ink-fig[data-fig="ananda"]{
+    width:115px;height:147px;bottom:calc(20px + env(safe-area-inset-bottom,0px))}
 }
 @media (prefers-reduced-motion:reduce){
-  .ink-fig{transition:none}
+  /* no draw; figures arriving at a 分 fade in over 1.2s, swaps take 240ms.
+     !important is needed to beat the global reduced-motion transition reset. */
+  .ink-fig,.ink-fig .fig-line-full,.ink-fig .fig-wash{transition-property:opacity,filter,color;transition-duration:.24s !important;transition-timing-function:cubic-bezier(.33,0,.2,1)}
+  .ink-speakers.is-entering .ink-fig{transition-duration:1.2s !important}
+  .ink-speakers.is-clearing .ink-fig{transition-duration:.24s !important}
+  .ink-speakers.is-writing .ink-fig .fig-line-full{opacity:1}
+  .ink-speakers.is-writing .ink-fig .fig-wash{opacity:var(--wash,1)}
   .ink-speakers.is-writing .fig-draw{animation:none;stroke-dashoffset:0}
-  .ink-fig .fig-line-full,.ink-fig .fig-wash{opacity:1;transition:none}
-  .ink-fig.is-on:not([data-fig="buddha"]){filter:drop-shadow(0 0 8px rgba(224,119,90,.5)) drop-shadow(0 0 18px rgba(168,68,42,.38))}
   .ink-fig[data-fig="buddha"],.ink-fig[data-fig="buddha"].is-on{filter:none}
+  .ink-speakers.is-lineonly .ink-fig[data-fig="buddha"] .fig-wash{transition:opacity 1.2s cubic-bezier(.33,0,.2,1) !important}
+  .ink-icon{transition-duration:.24s !important}
 }

@@ -10,6 +10,7 @@
 // the dark stage is a read-only presentation (no [data-anchor]) — mark text in 閱讀 Reading.
 import { t, isZh, inkLabelHTML } from './i18n.js';
 import { SPEAKER_PATHS } from './speaker-paths.js';
+import { FEN_ICONS, FEN_ICON_SPEC, FEN_OPEN_NO_ICON } from './fen-icons.js';
 
 const SPK_BY = {
   'diamond-xz': { b: { name: '世尊', en: 'The Buddha' }, s: { name: '善現', en: 'Subhūti' } },
@@ -34,6 +35,50 @@ const OPEN = /[「『（《〈【“‘﹁﹃(\[]/;
 // Narrator frames spoken by Ānanda (佛告須菩提, 須菩提白佛言, 佛言, 曼殊室利言, 阿難白言, 而說偈言, …).
 const LEAD_RE = /^((?:說是語已[，、]?|作是語已[，、]?)?(?:爾時[，、]?)?(?:(?:佛復告|佛告|世尊[，、]?復告|世尊告|世尊讚諸?)[^「」：:。！？，、；\n]{0,16}(?:曰|言)?|佛言|世尊而說(?:偈言|頌曰)|(?:同時舉聲)?[^「」：:。！？，、；\n]{0,16}(?:復|即)?(?:白佛言|白言|答言|問[^「」：:。！？，、；\n]{0,12}言|言曰|言[「：:]))[「：:]?)/;
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Round 1 speaker motion (fixed clock, decoupled from the title's calligraphy):
+// 佛 draws 0.35s→2.95s, the disciple 0.85s→2.85s, one eased pass (not linear); then a 0.9s pause.
+const FIG_DRAW = { buddha: { delay: 350, dur: 2600 }, disciple: { delay: 850, dur: 2000 } };
+const FIG_DRAW_END = 2950, FIG_PAUSE = 900;
+const FIG_DIM_MS = 680, FIG_FADE_MS = 900, FIG_EMPTY_MS = 250, TITLE_OUT_MS = 900;
+// Global ease for a whole figure: cubic-bezier(0.22,0.12,0.16,1). A stroke covering the
+// share [a,b] of the ink length is scheduled at inv(a)..inv(b) so the figure as a whole eases.
+const figEaseInv = (() => {
+  const x1 = 0.22, y1 = 0.12, x2 = 0.16, y2 = 1;
+  const B = (s, a, b) => 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * b + s * s * s;
+  return f => {
+    if (f <= 0) return 0; if (f >= 1) return 1;
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 28; k++) { const m = (lo + hi) / 2; if (B(m, y1, y2) < f) lo = m; else hi = m; }
+    return B((lo + hi) / 2, x1, x2);
+  };
+})();
+// Per-分 stage config (round 2): 佛 is redrawn (faded out, empty stage, drawn again) only at these 分 openings —
+// 分一 (walking, alms) and 分二 (seated). From 分三 on 佛 stays on stage across every boundary; a 分 only
+// crossfades its disciple when the person / pose changes. Change this one list to adjust the rhythm.
+const FIG_REDRAW_BUDDHA_FENS = [1, 2];
+// ---- final design (storyboard v4.1, round 3) ----
+// 分 whose disciple pose is set by the opening and held for the whole 分: narration pages light nobody.
+const FEN_LOCKED = { 1: 'ananda', 2: 'subhuti', 14: 'subhuti', 32: 'subhuti' };
+// 分 whose opening redraws only the disciple (佛 stays). New poses (涕泣, 右膝著地 + 大眾) are not drawn yet: the existing
+// 須菩提 is redrawn as the scene change until that art exists.
+const FEN_REDRAW_DISCIPLE = [14, 32];
+// 分五: 佛 becomes line-only (wash fades 1.2s from 0.35s; returns over 900ms at 分六).
+const FEN_LINE_ONLY = [5];
+const ICON_EASE = 'cubic-bezier(0.22,0.12,0.16,1)';
+// 寧靜 passages (storyboard §4.2): a page is quiet when it holds (part of) one of these sentences, in that 分 only.
+const QUIET_KEYS = {
+  1: ['飯食訖收衣鉢洗足已敷座而坐'], 4: ['菩薩應如是布施不住於相'], 5: ['凡所有相皆是虛妄若見諸相非相則見如來'],
+  6: ['法尚應捨何況非法'], 10: ['應無所住而生其心'], 14: ['若心有住則為非住', '離一切諸相則名諸佛'],
+  17: ['如來者即諸法如義'], 18: ['過去心不可得現在心不可得未來心不可得'], 21: ['說法者無法可說是名說法'],
+  23: ['是法平等無有高下'], 26: ['若以色見我以音聲求我是人行邪道不能見如來'], 29: ['如來者無所從來亦無所去故名如來'],
+  30: ['如來說一合相則非一合相是名一合相'], 32: ['不取於相如如不動', '一切有為法如夢幻泡影如露亦如電應作如是觀']
+};
+const QUIET_HOLD = ms => Math.min(6000, ms * 1.35 + 1000);
+const QUIET_STEP_MS = 150, QUIET_IN_MS = 900, QUIET_LIT_DELAY = 320;
+const hanOnly = s => s.replace(/[^\p{Script=Han}]/gu, '');
+const overlapLen = (a, b) => { let best = 0; for (let n = Math.min(a.length, b.length); n >= 1; n--) { if (a.endsWith(b.slice(0, n)) || b.endsWith(a.slice(0, n))) { best = n; break; } } return best; };
+// Which 分 openings already drew this session (revisits show finished, unlit figures).
+const FIG_PLAYED = new Set();
 // Short Subhūti (or similar) replies: 不也，世尊！ / 如是！世尊！如是！善逝！ / 甚多，世尊！ …
 const REPLY_HEAD = /^(?:(?:不也|不爾|否也|不然|如是|甚多|唯然|希有)[，、！!]?\s*)+(?:世尊|善逝)[！!。]?(?:(?:不也|不爾|否也|不然|如是|甚多|唯然|希有)[，、！!]?\s*(?:世尊|善逝)[！!。]?)*/;
 // ---------- per-text pagination config (data-driven; a new sutra adds an entry here or ships window.RW_DLG_CONFIG[id]) ----------
@@ -43,13 +88,15 @@ const REPLY_HEAD = /^(?:(?:不也|不爾|否也|不然|如是|甚多|唯然|希�
 // joinCuts: rejoin a passage that the source cut mid-phrase (PDF page break, or after 、). Default on.
 // terms: extra protected terms for this text (names, fixed terms) — a line/column/page is never broken inside one.
 const DLG_CONFIG = {
-  'diamond-zh': { vocativePages: true, speakerFigures: true, terms: ['長老須菩提', '慧命須菩提', '祇樹給孤獨園', '舍衛大城', '舍衛國', '然燈佛', '歌利王', '須陀洹', '斯陀含', '阿那含', '阿蘭那行', '無諍三昧', '金剛般若波羅蜜', '千二百五十人'] },
+  'diamond-zh': { vocativePages: true, speakerFigures: true, quietTapRipple: true /* pending Kelvin: false = no tap ripple on 寧靜 pages */, terms: ['長老須菩提', '慧命須菩提', '祇樹給孤獨園', '舍衛大城', '舍衛國', '然燈佛', '歌利王', '須陀洹', '斯陀含', '阿那含', '阿蘭那行', '無諍三昧', '金剛般若波羅蜜', '千二百五十人',
+    // rw-v29: fixed expressions a long phrase must not be wrapped inside (UI/UX scan 2026-12-02: 菩薩於法應無｜所住 …)
+    '應無所住', '悉知悉見', '是諸眾生', '無量千萬佛所', '佛智慧', '恒河沙等世界', '菩薩心'] },
   'diamond-xz': { vocativePages: true, speakerFigures: true, terms: ['具壽善現', '室羅筏', '誓多林', '給孤獨園', '預流', '一來', '不還', '無諍住', '然燈如來', '羯利王', '能斷金剛', '鄔波尼殺曇', '俱胝那庾多', '那庾多', '摩納婆', '補特伽羅'] },
   'medicine-zh': { terms: ['藥師琉璃光如來', '琉璃光', '曼殊室利', '救脫菩薩', '日光遍照', '月光遍照', '琰魔法王', '琰魔王', '剎帝利', '灌頂王', '十二藥叉大將', '藥叉大將', '苾芻尼', '苾芻', '鄔波索迦', '鄔波斯迦', '揭路荼', '緊捺洛', '莫呼洛伽', '阿素洛', '健達縛', '三摩地'] },
   'qixin-zh': { terms: ['阿梨耶識', '如來藏', '真如', '摩訶衍', '修多羅', '奢摩他', '毘鉢舍那', '阿羅漢', '辟支佛', '娑婆世界', '兜率天', '一行三昧', '真如三昧'] }
 };
 // Common Buddhist names and fixed terms, for every text (per-text lists above extend it).
-const BASE_TERMS = ['阿耨多羅三藐三菩提', '三藐三菩提', '無上正等菩提', '正等菩提', '三千大千世界', '大千世界', '恒河沙數', '恒河沙', '恒河',
+const BASE_TERMS = ['應無所住', '阿耨多羅三藐三菩提', '三藐三菩提', '無上正等菩提', '正等菩提', '三千大千世界', '大千世界', '恒河沙數', '恒河沙', '恒河',
   '須菩提', '善現', '舍利弗', '曼殊室利', '阿難', '迦葉', '釋迦牟尼', '世尊', '善逝', '如來', '正等覺', '佛陀', '菩薩摩訶薩', '摩訶薩', '菩薩', '菩提',
   '補特伽羅', '阿羅漢', '須彌山王', '須彌山', '須陀洹', '斯陀含', '阿那含', '般若波羅蜜多', '般若波羅蜜', '波羅蜜多', '波羅蜜', '般若',
   '善男子', '善女人', '比丘尼', '比丘', '優婆塞', '優婆夷', '眾生', '有情', '壽者', '命者', '士夫', '意生', '作者', '受者',
@@ -58,7 +105,7 @@ const BASE_TERMS = ['阿耨多羅三藐三菩提', '三藐三菩提', '無上正
   '聲聞', '獨覺', '緣覺', '大乘', '小乘', '一切智', '三昧', '陀羅尼', '解脫', '忍辱', '精進', '禪定', '智慧', '法身', '報身', '化身', '微塵', '世界', '法門', '經典',
   '受持', '讀誦', '書寫', '供養', '恭敬', '禮拜', '圍遶', '塔廟', '讚歎', '婆羅門', '琉璃', '如是', '一切法', '一切', '所以', '何以故', '於意云何', '是故', '云何',
   '三藏', '法師', '鳩摩羅什', '玄奘', '真諦', '馬鳴', '天竺', '姚秦', '奉詔', '菩薩造'];
-const NUM_RUN = /[一二三四五六七八九十百千萬億兩]{2,}/g; // 千二百五十, 三十二, 四十九 … stay whole
+const NUM_RUN = /[一二三四五六七八九十百千萬億兩]{2,}[世劫歲年人]?/g; // 千二百五十人, 三十二, 四十九, 五百世, 百千萬億劫 … stay whole (rw-v29: with the counted word)
 const FN_BEFORE = '於在而則即以若及與或亦皆當應乃復又尚況猶如所', FN_AFTER = '者故已時等中言曰也矣乎耶哉';
 const esc_re = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function dlgConfig(id) {
@@ -340,7 +387,8 @@ export function cutCosts(glyphs, { phrase = [], item = [], terms = [], bigram = 
     if (FN_BEFORE.includes(glyphs[p])) c -= 2;
     if (FN_AFTER.includes(glyphs[p - 1])) c -= 2;
     // never leave a preposition hanging at a piece end (須菩提在｜大眾中), or start a piece with a particle (…｜者)
-    if (!phrase[p - 1] && !item[p - 1] && FN_BEFORE.includes(glyphs[p - 1])) c += 3;
+    // (not when that glyph closes a protected term: 無量千萬佛所｜種諸善根 — 所 is a noun there)
+    if (!phrase[p - 1] && !item[p - 1] && FN_BEFORE.includes(glyphs[p - 1]) && !ends.has(p)) c += '於以'.includes(glyphs[p - 1]) ? 6 : 3; // rw-v29: 於／以 take an object — 至於｜琰魔法王 is worse than 復｜…
     if (!phrase[p - 1] && !item[p - 1] && FN_AFTER.includes(glyphs[p])) c += 3;
     const edge = starts.has(p) || ends.has(p);
     if (edge) c -= 1.5;
@@ -572,6 +620,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   R.root.appendChild(stage);
   if (dlgConfig(R.id).speakerFigures) {
     stage.classList.add('has-speakers');
+    stage.dataset.quietRipple = dlgConfig(R.id).quietTapRipple === false ? '0' : '1';
     const bg = stage.querySelector('.ink-bg');
     bg.insertAdjacentHTML('afterend', speakersMarkup());
   }
@@ -583,7 +632,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   const btn = a => $(`[data-a="${a}"]`, stage);
 
   // ---------- state ----------
-  let idx = -1, phase = 'idle', playing = false, tWrite = 0, tHold = 0, tOut = 0, tPeek = 0, tHint = 0, tFinale = 0, tLotusTip = 0, tLotusLong = 0, tScrub = 0, pendingNext = null, started = false;
+  let idx = -1, phase = 'idle', playing = false, tWrite = 0, tHold = 0, tOut = 0, tPeek = 0, tHint = 0, tFinale = 0, tLotusTip = 0, tLotusLong = 0, tScrub = 0, tFig = 0, tBound = [], figDrawing = false, figHoldAt = 0, pendingNext = null, started = false, tLit = 0, litHold = false, iconEl = null, iconFen = 0, tIcon = [];
   let speedI = SPEEDS.findIndex(s => s.k === st.dlgSpeed); if (speedI < 0) speedI = 1;
   const cur = () => field.firstElementChild;
   const lenOf = i => (i < 0 ? introLines.join('').length : turns[i][1].replace(/\n/g, '').length);
@@ -603,6 +652,47 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       : null;
   };
   refreshLotusRanges();
+  // 分 ranges for speaker figures: draw-on plays only at the opening title of each 分.
+  let fenRanges = [];
+  const refreshFenRanges = () => {
+    const titleIdx = [];
+    for (let i = 0; i < N; i++) if (turns[i][0] === 't') titleIdx.push(i);
+    if (!titleIdx.length) {
+      const open = figureMap.findIndex(f => f);
+      fenRanges = N > 0 ? [{ start: 0, end: N - 1, open: open >= 0 ? open : 0, no: 1, redrawBuddha: true }] : [];
+      return;
+    }
+    fenRanges = titleIdx.map((start, k) => ({
+      start,
+      end: k + 1 < titleIdx.length ? titleIdx[k + 1] - 1 : N - 1,
+      open: start,
+      no: k + 1,
+      redrawBuddha: FIG_REDRAW_BUDDHA_FENS.includes(k + 1)
+    }));
+  };
+  refreshFenRanges();
+  const fenOf = i => (i >= 0 && fenRanges.length) ? (fenRanges.find(f => i >= f.start && i <= f.end) || null) : null;
+  const isFenOpen = i => { const f = fenOf(i); return !!(f && f.open === i); };
+  const fenNo = i => { const f = fenOf(i); return f ? f.no : 0; };
+  const isQuietPage = i => {
+    if (!spkEl || i < 0 || !turns[i]) return false;
+    const keys = QUIET_KEYS[fenNo(i)]; if (!keys) return false;
+    const p = hanOnly(turns[i][1]); if (p.length < 2) return false;
+    return keys.some(k => p.includes(k) || (p.length >= 4 && k.includes(p)) || overlapLen(p, k) >= 6);
+  };
+  const lockedOf = i => FEN_LOCKED[fenNo(i)] || '';
+  const openMsOf = no => (FEN_ICONS[no] && FEN_ICONS[no].open) || FEN_OPEN_NO_ICON[no] || 2500;
+  const fenCompanion = i => {
+    const f = fenOf(i);
+    if (!f) return FIG_SUBHUTI;
+    if (FEN_LOCKED[f.no]) return FEN_LOCKED[f.no];
+    for (let j = f.start; j <= f.end; j++) {
+      const fig = figureMap[j];
+      if (fig === FIG_ANANDA) return FIG_ANANDA;
+      if (fig === FIG_SUBHUTI || fig === FIG_BUDDHA) return FIG_SUBHUTI;
+    }
+    return FIG_SUBHUTI;
+  };
   const pinOfLastPage = i => {
     if (!lotusRanges || i < 0) return 0;
     const r = lotusRanges.find(x => x.end === i);
@@ -1575,6 +1665,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     N = turns.length;
     figureMap = spkEl ? figuresForTurns(R.id, turns) : [];
     refreshLotusRanges();
+    refreshFenRanges();
     buildScrubTicks();
     pageVert = stage.dataset.vert || '';
     pageW = field.clientWidth;
@@ -1598,7 +1689,8 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   };
 
   // ---------- writing, holding, dissolving ----------
-  const stepMs = () => SPEEDS[speedI].step * (cur()?.dataset.k === 'n' ? 0.7 : 1);
+  // 寧靜 pages write at ≥150ms per glyph (layout unchanged).
+  const stepMs = () => { const e = cur(); const s = SPEEDS[speedI].step * (e?.dataset.k === 'n' ? 0.7 : 1); return e?.dataset.quiet === '1' ? Math.max(s, QUIET_STEP_MS) : s; };
   const writeMs = el => (+el.dataset.n) * stepMs() + 900;
   // Reading pause after the ink has finished: ~1.2s + ~0.35s/glyph at 中; title/lead/intro shorter.
   const holdMs = () => {
@@ -1620,62 +1712,314 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   function paintSpeakers() {
     if (!spkEl) return;
     if (!figureMap.length && turns.length) figureMap = figuresForTurns(R.id, turns);
+    const k = idx < 0 ? 'i' : (turns[idx] && turns[idx][0]);
     const fig = idx < 0 ? FIG_NONE : (figureMap[idx] || FIG_NONE);
-    // 須菩提↔佛 dialogue: large 佛 + small 須菩提; 阿難 narration: large 佛 + small 阿難.
-    const mode = fig === FIG_ANANDA ? 'ananda' : (fig === FIG_BUDDHA || fig === FIG_SUBHUTI) ? 'dialogue' : 'none';
-    spkEl.dataset.figure = fig;
+    // Title cards that open a 分 still show 佛 + the 分's first companion, all unlit,
+    // so the opening draw-on has a composition and later pages only change who is lit.
+    const titleOpen = k === 't' && isFenOpen(idx);
+    const companion = (fig === FIG_ANANDA || (titleOpen && fenCompanion(idx) === FIG_ANANDA)) ? FIG_ANANDA
+      : (fig === FIG_BUDDHA || fig === FIG_SUBHUTI || titleOpen) ? FIG_SUBHUTI
+      : '';
+    let comp = companion;
+    let lit = titleOpen ? FIG_NONE : fig;
+    const locked = comp ? lockedOf(idx) : '';
+    if (locked) {
+      // Locked 分 (1, 2, 14, 32): keep the opening's disciple; narration lights nobody.
+      comp = locked;
+      if (lit !== FIG_BUDDHA && lit !== locked) lit = FIG_NONE;
+      if (lit === FIG_ANANDA) lit = FIG_NONE;
+    }
+    if (isQuietPage(idx) || litHold) lit = FIG_NONE;
+    const mode = comp === FIG_ANANDA ? 'ananda' : comp ? 'dialogue' : 'none';
+    spkEl.dataset.figure = lit;
     spkEl.dataset.mode = mode;
-    stage.dataset.figure = fig;
+    stage.dataset.figure = lit;
     stage.dataset.spkMode = mode;
     for (const n of spkEl.querySelectorAll('.ink-fig')) {
-      // space2: 阿難 narration still shows the large background 佛 gazing down at him
-      const shown = mode === 'ananda' ? (n.dataset.fig === FIG_ANANDA || n.dataset.fig === FIG_BUDDHA)
-        : mode === 'dialogue' ? (n.dataset.fig === FIG_BUDDHA || n.dataset.fig === FIG_SUBHUTI)
+      const shown = comp
+        ? (n.dataset.fig === FIG_BUDDHA || n.dataset.fig === comp)
         : false;
       n.classList.toggle('is-in', shown);
-      n.classList.toggle('is-on', shown && n.dataset.fig === fig);
+      n.classList.toggle('is-on', shown && lit && n.dataset.fig === lit);
     }
   }
+  const fenKey = i => { const f = fenOf(i); return f && turns[f.open] ? R.id + '|' + turns[f.open][1] : ''; };
+  const clearBound = () => { tBound.forEach(clearTimeout); tBound = []; };
+  const stageHasFigs = () => !!(spkEl && spkEl.querySelector('.ink-fig.is-in') && !spkEl.classList.contains('is-clearing'));
+  // Does landing on page i (with how) play its 分's opening? Only on the 分's title page, once per session,
+  // and only for a reading move (write = next / autoplay) or a TOC / resume landing ('land'). Scrub / mid-分 never.
+  const opensFen = (how, i) => !!spkEl && (how === 'write' || how === 'land') && isFenOpen(i) && !FIG_PLAYED.has(fenKey(i));
+  // Snap (no transition) for one frame: jumps land directly in the settled state.
+  const snapStage = () => {
+    if (!spkEl || reduced()) return;
+    spkEl.classList.add('is-snap');
+    requestAnimationFrame(() => requestAnimationFrame(() => spkEl && spkEl.classList.remove('is-snap')));
+  };
   function mount(i, how) {
-    clearTimeout(tWrite); clearTimeout(tHold); clearTimeout(tOut); pendingNext = null;
+    clearTimeout(tWrite); clearTimeout(tHold); clearTimeout(tOut); clearBound(); clearTimeout(tFig); clearTimeout(tLit);
+    pendingNext = null; figDrawing = false; figHoldAt = 0; litHold = false;
     if (needsPaginate()) i = paginateToFit(i);
+    const opening = opensFen(how, i);
+    if (how === 'land') how = opening ? 'write' : 'fade';
+    const play = opening && !reduced();
+    const no = fenNo(i);
+    const wasQuiet = !!(spkEl && spkEl.classList.contains('is-quiet'));
+    const quiet = isQuietPage(i);
     field.textContent = '';
     idx = i;
     const el = build(i);
+    if (quiet) el.dataset.quiet = '1';
     field.appendChild(el);
     fit(el);
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (!R.dead && R.mode === 'dlg' && cur() === el) fit(el); }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!R.dead && R.mode === 'dlg' && cur() === el) { fit(el); placeIcon(); yieldFaces(); } }));
     el.style.setProperty('--step', stepMs() + 'ms');
     if (how === 'write' && !reduced()) {
       el.classList.add('writing'); phase = 'writing';
     } else {
       el.classList.add('done', (how === 'instant' || how === 'scrub') ? 'instant' : 'fade'); phase = 'held';
     }
+    if (spkEl) {
+      if (how === 'instant' || how === 'scrub' || (how === 'fade' && !wasQuiet && quiet)) snapStage();
+      spkEl.classList.toggle('is-quiet', quiet);
+      stage.classList.toggle('is-quiet', quiet);
+      spkEl.classList.toggle('is-lineonly', FEN_LINE_ONLY.includes(no));
+      // Leaving a quiet page: wait 320ms, then light the speaker over the usual 680ms.
+      if (wasQuiet && !quiet && how === 'write' && !reduced()) {
+        litHold = true;
+        tLit = setTimeout(() => { litHold = false; if (!R.dead) paintSpeakers(); }, QUIET_LIT_DELAY);
+      }
+    }
+    // Figures: full redraw only at 分一／分二 (or onto an empty stage); 分十四／三十二 redraw the disciple; else nothing draws.
+    const figMode = !play ? '' : (fenOf(i).redrawBuddha || !stageHasFigs()) ? 'all' : FEN_REDRAW_DISCIPLE.includes(no) ? 'disciple' : '';
+    const hadFigs = stageHasFigs();
     paint(); paintSpeakers();
-    // Arm figure strokes before starting the write clock, so they share the same duration and finish together.
-    syncFigAnim(how, el);
-    if (how === 'write' && !reduced()) tWrite = setTimeout(() => finish(), writeMs(el));
+    // Reduced motion: figures arriving at a 分 fade in slowly (1.2s) instead of drawing.
+    if (spkEl && reduced() && !hadFigs && spkEl.querySelector('.ink-fig.is-in')) {
+      spkEl.classList.add('is-entering');
+      tBound.push(setTimeout(() => spkEl && spkEl.classList.remove('is-entering'), 1400));
+    }
+    // The figure draw runs on its own fixed clock; the calligraphy keeps its writeMs.
+    syncFigAnim(how, el, figMode);
+    const iconDraw = syncIcon(no, play, how);
+    yieldFaces();
+    if (opening) FIG_PLAYED.add(fenKey(i));
+    if (play) {
+      const ends = [figMode === 'all' ? FIG_DRAW_END : figMode === 'disciple' ? FIG_DRAW.disciple.delay + FIG_DRAW.disciple.dur : 0,
+        iconDraw ? FEN_ICONS[no].end : 0, FEN_LINE_ONLY.includes(no) ? 1550 : 0];
+      const drawEnd = Math.max(...ends);
+      figDrawing = drawEnd > 0;
+      figHoldAt = performance.now() + Math.max(openMsOf(no), drawEnd + 400);
+      if (figDrawing) tFig = setTimeout(endFigDraw, drawEnd + 40);
+    }
+    if (how === 'write' && !reduced()) tWrite = setTimeout(() => finishInk(), writeMs(el));
     else held();
     savePos();
     if (how !== 'scrub') notePin(i, how);
     try {
-      document.dispatchEvent(new CustomEvent('rw:dlg-page', { detail: { id: R.id, i, how, playing } }));
+      document.dispatchEvent(new CustomEvent('rw:dlg-page', { detail: { id: R.id, i, how, playing, quiet } }));
     } catch (_) {}
     if (i >= 0) live.textContent = turns[i][1].replace(/\n/g, '');
     if (i >= 0 && !started) { started = true; stage.classList.remove('show-hint'); clearTimeout(tHint); }
   }
-  function finish() {
+  // Calligraphy finished on its own clock (the figure draw, if any, keeps running).
+  function finishInk() {
     clearTimeout(tWrite);
     const el = cur(); if (!el) return;
     el.classList.remove('writing'); el.classList.add('done'); phase = 'held'; held(); paint();
-    syncFigAnim('done', el);
   }
-  // Figure strokes share the calligraphy's start and duration (writeMs), then wash + lighting fade in.
-  function armFigStrokes(root, ms) {
-    const figs = root.querySelectorAll('.ink-fig.is-in');
+  function endFigDraw() { clearTimeout(tFig); figDrawing = false; finishFigAnim(); }
+  function completeFigs() { clearTimeout(tFig); figDrawing = false; figHoldAt = 0; finishFigAnim(); completeIcon(); }
+  // A tap / key while the opening is still being drawn completes it; the next one turns the page.
+  function finish() {
+    completeFigs();
+    if (phase === 'writing') finishInk();
+  }
+
+  // ---------- per-分 opening icon (hairline, under 佛, left) ----------
+  const clearIconTimers = () => { tIcon.forEach(clearTimeout); tIcon = []; };
+  function removeIcon() { clearIconTimers(); if (iconEl) iconEl.remove(); iconEl = null; iconFen = 0; }
+  function buildIcon(no) {
+    const spec = FEN_ICONS[no];
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'ink-icon' + (spec.mode === 'filled-dot' ? ' is-dot' : '') + (spec.mode === 'field-line' ? ' is-line' : ''));
+    svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+    svg.setAttribute('viewBox', '0 0 72 72');
+    svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', FEN_ICON_SPEC.color);
+    svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+    svg.dataset.fen = String(no);
+    if (spec.defs) svg.innerHTML = `<defs>${spec.defs}</defs>`;
+    for (const st of spec.strokes) {
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', st.d);
+      path.dataset.k = st.k; path.dataset.s = st.s; path.dataset.t = st.t; path.dataset.id = st.id;
+      if (st.k === 'dash') { path.setAttribute('pathLength', '1'); path.setAttribute('stroke-dasharray', '1'); path.setAttribute('stroke-dashoffset', '0'); }
+      if (st.fill) path.setAttribute('fill', st.fill);
+      if (st['fill-opacity']) path.setAttribute('fill-opacity', st['fill-opacity']);
+      if (st.stroke) path.setAttribute('stroke', st.stroke);
+      svg.appendChild(path);
+    }
+    return svg;
+  }
+  // Position (storyboard 1.2): below 佛's lower edge on the left; 640×360 landscape hugs the disciple's left;
+  // ≥860 wide: 佛 left + 24. 分29 sits under the seat. 分27 is a field line to the right edge of the text field.
+  function placeIcon() {
+    if (!iconEl || !spkEl) return;
+    const spec = FEN_ICONS[iconFen]; if (!spec) return;
+    const sr = spkEl.getBoundingClientRect();
+    const W = sr.width, H = sr.height;
+    if (!W || !H) return;
+    const bud = spkEl.querySelector('.ink-fig[data-fig="buddha"]').getBoundingClientRect();
+    const dis = (spkEl.querySelector('.ink-fig.is-in:not([data-fig="buddha"])') || spkEl.querySelector('.ink-fig[data-fig="subhuti"]')).getBoundingClientRect();
+    const land = W > H && H <= 500;
+    const size = land ? 48 : Math.round(Math.max(63, Math.min(96, W * 0.175)));
+    let left, top;
+    if (land) { left = dis.left - sr.left - size - 4; top = dis.bottom - sr.top - size; }
+    else if (W >= 860) { left = Math.max(14, bud.left - sr.left + 24); top = bud.bottom - sr.top + 8; }
+    else { left = 14; top = bud.bottom - sr.top + 8; }
+    left += spec.x || 0;
+    if (spec.mode === 'filled-dot') {
+      // 分29: the dot sits right under 佛's seat (the seat centre is ~44% across the figure box).
+      left = bud.left - sr.left + bud.width * 0.44 - size / 2;
+      top = bud.bottom - sr.top - size * 0.5;
+    }
+    top = Math.max(0, Math.min(top, H - size - 64));
+    left = Math.max(land ? 4 : 13, left);
+    const scale = size / 72;
+    iconEl.style.left = left + 'px';
+    iconEl.style.top = top + 'px';
+    if (spec.mode === 'field-line') {
+      // Length is fixed once per 分 opening (and per viewport): the line is still once drawn. It runs to the right edge
+      // of the text field, but stops 10px short of the first calligraphy it would cross (text never sits on it).
+      const vw = `${W}x${H}`;
+      if (iconEl.dataset.vw === vw && iconEl.dataset.len) { yieldIcon(); return; }
+      const fr = field.getBoundingClientRect(), cs = getComputedStyle(field);
+      let right = fr.right - sr.left - (parseFloat(cs.paddingRight) || 0);
+      const yMid = sr.top + top + size / 2;
+      for (const g of (cur() ? cur().querySelectorAll('.ch') : [])) {
+        const r = g.getBoundingClientRect();
+        if (r.width && r.top - 6 < yMid && r.bottom + 6 > yMid && r.right > sr.left + left) right = Math.min(right, r.left - sr.left - 10);
+      }
+      const len = Math.max(size, right - left);
+      iconEl.dataset.vw = vw; iconEl.dataset.len = String(len);
+      iconEl.style.width = len + 'px'; iconEl.style.height = size + 'px';
+      iconEl.setAttribute('viewBox', `0 0 ${len} ${size}`);
+      const y = size / 2, path = iconEl.querySelector('path');
+      // near-horizontal, amplitude ≤ 2px (the 72-box fragment M6 36 C28 34.5, 50 37.5, 72 36, stretched)
+      path.setAttribute('d', `M0 ${y} C${len * 0.3} ${y - 1.5}, ${len * 0.69} ${y + 1.5}, ${len} ${y}`);
+      iconEl.setAttribute('stroke-width', String(FEN_ICON_SPEC.strokeWidthUser));
+    } else {
+      iconEl.style.width = size + 'px'; iconEl.style.height = size + 'px';
+      iconEl.setAttribute('stroke-width', String(Math.max(FEN_ICON_SPEC.strokeWidthUser, FEN_ICON_SPEC.minPx / scale)));
+    }
+    iconEl.dataset.size = String(size);
+    yieldIcon();
+  }
+  // Calligraphy never sits on a disciple's face: on a page whose glyphs cross the head, the disciple steps back to
+  // a faint .10 for that page (the text stays where the layout puts it; no size or padding change).
+  const FACE_BOX = { l: 0.30, r: 0.66, t: 0.0, b: 0.24 };
+  function yieldFaces() {
+    if (!spkEl) return;
+    const el = cur();
+    const gl = el ? [...el.querySelectorAll('.ch')].map(g => g.getBoundingClientRect()).filter(r => r.width) : [];
+    spkEl.querySelectorAll('.ink-fig:not([data-fig="buddha"])').forEach(f => {
+      let hit = false;
+      if (f.classList.contains('is-in') && gl.length) {
+        const r = f.getBoundingClientRect();
+        const L = r.left + r.width * FACE_BOX.l, Rr = r.left + r.width * FACE_BOX.r, T = r.top + r.height * FACE_BOX.t, B = r.top + r.height * FACE_BOX.b;
+        hit = gl.some(g => g.right > L && g.left < Rr && g.bottom > T && g.top < B);
+      }
+      f.classList.toggle('is-face-yield', hit);
+    });
+  }
+  // An icon never sits under calligraphy: if this page's glyphs cross the icon box, it steps back (opacity 0) for the page.
+  function yieldIcon() {
+    if (!iconEl) return;
+    const r0 = iconEl.getBoundingClientRect();
+    // 分27's field line only occupies a thin band through the middle of its box
+    const ir = iconEl.classList.contains('is-line') ? { left: r0.left, right: r0.right, top: r0.top + r0.height / 2 - 4, bottom: r0.top + r0.height / 2 + 4, width: r0.width } : r0;
+    const pad = 2;
+    let hit = false;
+    const el = cur();
+    if (el && ir.width) {
+      for (const g of el.querySelectorAll('.ch')) {
+        const r = g.getBoundingClientRect();
+        if (!r.width) continue;
+        if (r.right > ir.left - pad && r.left < ir.right + pad && r.bottom > ir.top - pad && r.top < ir.bottom + pad) { hit = true; break; }
+      }
+    }
+    iconEl.classList.toggle('is-yield', hit);
+  }
+  // draw: play the opening stroke order on the manifest clock; else show the settled icon (0.22; 分29 dot .45 / halo 0).
+  function syncIcon(no, draw, how) {
+    if (!spkEl) return false;
+    const spec = FEN_ICONS[no];
+    if (!spec || !spkEl.querySelector('.ink-fig.is-in')) { if (iconEl) removeIcon(); return false; }
+    if (iconEl && (iconFen !== no || iconEl.classList.contains('is-leaving'))) removeIcon();
+    const fresh = !iconEl;
+    if (fresh) { iconEl = buildIcon(no); iconFen = no; if (draw) iconEl.classList.add('is-drawing'); spkEl.appendChild(iconEl); }
+    placeIcon();
+    if (draw) { armIcon(spec); return true; }
+    // a jump (TOC / scrub / back / instant) lands in the settled state, even mid-opening; reading on lets the 0.30 → 0.22 fade finish
+    if (fresh || (how !== 'write' && iconEl.classList.contains('is-drawing'))) settleIcon(true);
+    return false;
+  }
+  function armIcon(spec) {
+    clearIconTimers();
+    const svg = iconEl;
+    svg.classList.remove('is-yield-skip');
+    svg.classList.add('is-drawing');
+    const t0 = spec.start || 300;
+    for (const path of svg.querySelectorAll('path')) {
+      path.getAnimations().forEach(a => a.cancel());
+      const s = +path.dataset.s, d = Math.max(1, +path.dataset.t);
+      if (path.dataset.k === 'dash') {
+        path.style.opacity = '0';
+        path.style.strokeDashoffset = '1';
+        path.animate([{ strokeDashoffset: 1, opacity: 1 }, { strokeDashoffset: 0, opacity: 1 }],
+          { delay: t0 + s, duration: d, easing: ICON_EASE, fill: 'forwards' });
+      } else if (path.dataset.id === 'dot') {
+        path.style.fillOpacity = '0';
+        path.animate([{ fillOpacity: 0 }, { fillOpacity: 0.55, offset: 0.7 }, { fillOpacity: 0.45 }],
+          { delay: t0 + s, duration: d, easing: ICON_EASE, fill: 'forwards' });
+      } else {
+        path.style.opacity = '0';
+        path.animate([{ opacity: 0 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }],
+          { delay: t0 + s, duration: d, easing: 'cubic-bezier(0.4,0,0.2,1)', fill: 'forwards' });
+      }
+    }
+    // 0.6s after the last stroke, fade 0.30 → 0.22 over 600ms (may run into the first body page).
+    tIcon.push(setTimeout(() => { if (iconEl === svg) svg.classList.remove('is-drawing'); }, t0 + spec.draw + FEN_ICON_SPEC.restDelayMs));
+  }
+  function settleIcon(snap) {
+    if (!iconEl) return;
+    clearIconTimers();
+    for (const path of iconEl.querySelectorAll('path')) {
+      path.getAnimations().forEach(a => a.cancel());
+      path.style.opacity = path.dataset.k === 'dash' || path.dataset.id === 'dot' ? '' : '0';
+      path.style.strokeDashoffset = '';
+      path.style.fillOpacity = path.dataset.id === 'dot' ? '0.45' : '';
+    }
+    if (snap) { iconEl.classList.add('is-snap'); const s = iconEl; requestAnimationFrame(() => requestAnimationFrame(() => s.classList.remove('is-snap'))); }
+    iconEl.classList.remove('is-drawing');
+  }
+  // Tap during the opening: strokes jump to their end; the 0.30 → 0.22 settle follows 0.6s later.
+  function completeIcon() {
+    if (!iconEl || !iconEl.classList.contains('is-drawing')) return;
+    const svg = iconEl;
+    clearIconTimers();
+    for (const path of svg.querySelectorAll('path')) path.getAnimations().forEach(a => { try { a.finish(); } catch (_) {} });
+    tIcon.push(setTimeout(() => { if (iconEl === svg) svg.classList.remove('is-drawing'); }, FEN_ICON_SPEC.restDelayMs));
+  }
+
+  // Strokes are scheduled on the fixed figure clock (see FIG_DRAW), eased as one figure.
+  // ms=0 parks every figure (finished, nothing running).
+  function armFigStrokes(root, draw) {
+    const figs = draw ? root.querySelectorAll('.ink-fig.is-in:not(.is-kept)') : root.querySelectorAll('.ink-fig');
+
     figs.forEach(fig => {
       const paths = [...fig.querySelectorAll('.fig-draw')];
-      if (!(ms && ms > 0)) {
+      if (!draw) {
         paths.forEach(path => {
           path.getAnimations().forEach(a => a.cancel());
           path.style.strokeDasharray = 'none';
@@ -1683,7 +2027,8 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
         });
         return;
       }
-      const lens = paths.map(p => p.getTotalLength());
+      const cfg = fig.dataset.fig === 'buddha' ? FIG_DRAW.buddha : FIG_DRAW.disciple;
+      const lens = paths.map(p => (p.__len ??= p.getTotalLength())); // cached: getTotalLength on every stroke costs a long frame at 4× throttle
       const total = lens.reduce((a, b) => a + b, 0) || 1;
       let acc = 0;
       paths.forEach((path, i) => {
@@ -1691,10 +2036,11 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
         path.getAnimations().forEach(a => a.cancel());
         path.style.strokeDasharray = String(len);
         path.style.strokeDashoffset = String(len);
-        if (ms && ms > 0 && len > 0) {
+        if (len > 0) {
+          const t0 = figEaseInv(acc / total), t1 = figEaseInv((acc + len) / total);
           path.animate(
             [{ strokeDashoffset: String(len) }, { strokeDashoffset: '0' }],
-            { duration: (len / total) * ms, delay: (acc / total) * ms, easing: 'linear', fill: 'forwards' }
+            { duration: Math.max(1, (t1 - t0) * cfg.dur), delay: cfg.delay + t0 * cfg.dur, easing: 'linear', fill: 'forwards' }
           );
         } else {
           path.style.strokeDashoffset = '0';
@@ -1703,50 +2049,125 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       });
     });
   }
-  function syncFigAnim(how, el) {
+  // (kept for tests / tools) would landing here with `how` redraw figures?
+  function shouldDrawFigs(how, i) {
+    if (!opensFen(how === 'land' ? 'land' : how, i) || reduced()) return false;
+    return !!fenOf(i).redrawBuddha || !stageHasFigs() || FEN_REDRAW_DISCIPLE.includes(fenNo(i));
+  }
+  function finishFigAnim() {
     if (!spkEl) return;
-    spkEl.querySelectorAll('.fig-draw').forEach(path => path.getAnimations().forEach(a => a.cancel()));
-    spkEl.classList.remove('is-writing', 'is-drawn');
-    const writing = how === 'write' && !reduced() && el && el.classList.contains('writing');
-    if (writing) {
-      const ms = writeMs(el);
-      spkEl.style.setProperty('--fig-draw-ms', ms + 'ms');
-      spkEl.classList.add('is-writing');
-      armFigStrokes(spkEl, ms);
-    } else {
+    if (!spkEl.classList.contains('is-writing')) return;
+    armFigStrokes(spkEl, false);
+    spkEl.classList.remove('is-writing', 'is-clearing');
+    spkEl.querySelectorAll('.ink-fig.is-kept').forEach(f => f.classList.remove('is-kept'));
+    spkEl.classList.add('is-drawn');
+    spkEl.dataset.inked = '1';
+  }
+  // figMode: 'all' (佛 + disciple draw), 'disciple' (佛 stays, is-kept; the disciple redraws), '' (nothing draws).
+  function syncFigAnim(how, el, figMode) {
+    if (!spkEl) return;
+    const draw = !!figMode && el && el.classList.contains('writing');
+    spkEl.classList.remove('is-dim');
+    spkEl.querySelectorAll('.ink-fig.is-out').forEach(f => f.classList.remove('is-out'));
+    if (!draw) {
+      // Later pages of the same 分, instant / scrub, or reduced motion: already drawn, no restart.
+      // If a 分-opening draw was interrupted (jump / scrub), finish strokes in place — do not leave them running.
+      const stray = [...spkEl.querySelectorAll('.fig-draw')].some(path =>
+        path.getAnimations().some(a => a.playState === 'running'));
+      spkEl.classList.remove('is-writing', 'is-clearing');
+      spkEl.querySelectorAll('.ink-fig.is-kept').forEach(f => f.classList.remove('is-kept'));
       spkEl.classList.add('is-drawn');
-      armFigStrokes(spkEl, 0);
+      if (spkEl.dataset.inked !== '1' || stray) {
+        armFigStrokes(spkEl, false);
+        spkEl.dataset.inked = '1';
+      }
+      return;
     }
+    // Opening of a 分: reset to blank ink (is-clearing may already have faded the layer out
+    // during the previous page's dissolve), then draw on the fixed figure clock.
+    spkEl.querySelectorAll('.ink-fig').forEach(f => f.classList.toggle('is-kept', figMode === 'disciple' && f.dataset.fig === 'buddha'));
+    spkEl.classList.remove('is-drawn');
+    spkEl.classList.add('is-writing');
+    armFigStrokes(spkEl, true);
+    spkEl.dataset.inked = '0';
+    requestAnimationFrame(() => {
+      if (R.dead || cur() !== el) return;
+      spkEl.classList.remove('is-clearing');
+    });
   }
   function held() {
     clearTimeout(tHold);
     if (!playing) return;
     if (finalePlaying) return; // finish the lotus first; endFinale resumes held()
     if (idx >= N - 1) { tHold = setTimeout(() => pause(), Math.min(1200, holdMs())); return; }
-    tHold = setTimeout(() => next(), holdMs());
+    // 分 opening: hold until the opening length (icon / figure draw end + its pause), no extra 2s.
+    // 寧靜 pages: hold × 1.35 + 1.0s, at most 6s.
+    const base = holdMs();
+    const ms = figHoldAt ? Math.max(500, figHoldAt - performance.now()) : (isQuietPage(idx) ? QUIET_HOLD(base) : base);
+    tHold = setTimeout(() => next(), ms);
   }
-  function dissolveThen(cb) {
+  // boundary: this page is the last of a 分 and the next page opens another one.
+  //   'clear' (next 分 redraws 佛: 分一／分二): dim lit → unlit (680ms), fade all figures (900ms), empty (~250ms), next title.
+  //   'stay'  (分三 on): old title / text and the old icon dissolve 900ms; the disciple crossfades if the person or pose
+  //           changes; ~250ms gap with 佛 still on stage; then the next title + icon.
+  // Otherwise only the text dissolves (a 分's title: 900ms) and the figures stay. Entering a 寧靜 page: the figures
+  // settle to the quiet levels inside a 900ms dissolve.
+  function dissolveThen(cb, boundary, nextI) {
     const el = cur();
     if (!el) { cb(); return; }
-    clearTimeout(tHold); phase = 'out'; pendingNext = cb;
+    clearTimeout(tHold); clearBound(); clearTimeout(tLit); litHold = false; phase = 'out'; pendingNext = cb;
     el.classList.remove('writing'); el.classList.add('out');
-    tOut = setTimeout(() => { const f = pendingNext; pendingNext = null; f && f(); }, reduced() ? 260 : 720);
+    try { document.dispatchEvent(new CustomEvent('rw:dlg-leave', { detail: { id: R.id, i: idx, quiet: isQuietPage(idx), boundary: !!boundary } })); } catch (_) {}
+    const run = () => { clearBound(); const f = pendingNext; pendingNext = null; f && f(); };
+    const seq = boundary && spkEl && !reduced() && !!spkEl.querySelector('.ink-fig.is-in');
+    if (boundary && iconEl) iconEl.classList.add('is-leaving');
+    if (seq && boundary === 'stay') {
+      spkEl.classList.add('is-dim');
+      spkEl.querySelectorAll('.ink-fig.is-on').forEach(f => f.classList.remove('is-on'));
+      // disciple: crossfade only when the next 分's person / pose differs (or the next opening redraws him)
+      const nc = nextI != null ? fenCompanion(nextI) : '';
+      const redrawDis = nextI != null && FEN_REDRAW_DISCIPLE.includes(fenNo(nextI)) && !FIG_PLAYED.has(fenKey(nextI));
+      spkEl.querySelectorAll('.ink-fig:not([data-fig="buddha"])').forEach(f => {
+        const want = f.dataset.fig === nc;
+        if (redrawDis && want) f.classList.add('is-out');
+        if (nc) f.classList.toggle('is-in', want);
+      });
+      el.classList.add('is-slow');
+      tOut = setTimeout(run, TITLE_OUT_MS + FIG_EMPTY_MS);
+      return;
+    }
+    if (seq) {
+      spkEl.classList.add('is-dim');
+      tBound.push(setTimeout(() => spkEl && spkEl.classList.add('is-clearing'), FIG_DIM_MS));
+      tOut = setTimeout(run, FIG_DIM_MS + FIG_FADE_MS + FIG_EMPTY_MS);
+      return;
+    }
+    if (boundary === 'clear' && spkEl && reduced()) spkEl.classList.add('is-clearing');
+    const toQuiet = nextI != null && spkEl && !reduced() && isQuietPage(nextI) && !isQuietPage(idx);
+    if (toQuiet) {
+      el.classList.add('is-slow');
+      spkEl.classList.add('is-quiet'); stage.classList.add('is-quiet');
+      spkEl.querySelectorAll('.ink-fig.is-on').forEach(f => f.classList.remove('is-on'));
+    }
+    tOut = setTimeout(run, reduced() ? 260 : ((el.dataset.k === 't' || toQuiet) ? TITLE_OUT_MS : 720));
   }
   function next() {
-    if (phase === 'out') { clearTimeout(tOut); const f = pendingNext; pendingNext = null; f && f(); return; }
-    if (phase === 'writing') { finish(); return; }
+    if (phase === 'out') { clearTimeout(tOut); clearBound(); const f = pendingNext; pendingNext = null; f && f(); return; }
+    if (phase === 'writing' || figDrawing) { finish(); return; }
     if (idx >= N - 1) { restart(); return; }
-    dissolveThen(() => mount(idx + 1, 'write'));
+    const n = idx + 1;
+    dissolveThen(() => mount(n, 'write'), isFenOpen(n) ? (fenOf(n).redrawBuddha ? 'clear' : 'stay') : false, n);
   }
   function prev() {
-    clearTimeout(tOut); pendingNext = null;
+    clearTimeout(tOut); clearBound(); pendingNext = null;
     if (idx < 0 && phase !== 'out') return;
     const t = Math.max(-1, (phase === 'out' ? idx : idx) - 1);
     mount(t, 'fade');
   }
-  function restart() { pause(); mount(-1, 'write'); }
+  const resetFigSession = () => { for (const k of [...FIG_PLAYED]) if (k.startsWith(R.id + '|')) FIG_PLAYED.delete(k); };
+  function restart() { pause(); resetFigSession(); mount(-1, 'write'); }
   function play() {
-    if (idx >= N - 1 && phase !== 'out') mount(-1, 'write');
+    if (idx >= N - 1 && phase !== 'out') { resetFigSession(); mount(-1, 'write'); }
     playing = true; requestWake(); paint(); if (phase === 'held') held();
     try { document.dispatchEvent(new CustomEvent('rw:dlg-play', { detail: { playing: true } })); } catch (_) {}
     announce(t('autoplayOn'));
@@ -1918,7 +2339,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     if (ptr0 && Math.hypot(e.clientX - ptr0.x, e.clientY - ptr0.y) > 28) { ptr0 = null; return; }
     ptr0 = null;
     if (playing) { pause(); return; }
-    if (phase === 'writing') { finish(); return; }
+    if (phase === 'writing' || figDrawing) { finish(); return; }
     if (sideNav()) {
       const r = stage.getBoundingClientRect();
       if (e.clientX >= r.left + r.width * 2 / 3) prev();
@@ -1943,11 +2364,12 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   document.addEventListener('visibilitychange', onVis);
   const onRs = debounce(() => R.fitInk(), 150);
   addEventListener('resize', onRs);
-  R.cleanup.push(() => { document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); removeEventListener('resize', onRs); [tWrite, tHold, tOut, tPeek, tHint, tFinale, tLotusTip, tLotusLong, tScrub].forEach(clearTimeout); root.classList.remove('ink-lock'); releaseWake(); });
+  R.cleanup.push(() => { document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); removeEventListener('resize', onRs); [tWrite, tHold, tOut, tPeek, tHint, tFinale, tLotusTip, tLotusLong, tScrub, tFig].forEach(clearTimeout); clearBound(); root.classList.remove('ink-lock'); releaseWake(); });
 
   // ---------- going to a place (TOC, switching modes) ----------
   const firstTurnOfBlock = bi => { const i = turns.findIndex(t => t[2] >= bi); return i < 0 ? N - 1 : i; };
-  R.dlgGoto = bi => { pause(); mount(firstTurnOfBlock(bi), 'fade'); R.markToc?.(); };
+  // TOC landing: on the title page of a 分 not yet opened this session the opening plays once ('land'); mid-分 never.
+  R.dlgGoto = bi => { pause(); mount(firstTurnOfBlock(bi), 'land'); R.markToc?.(); };
   const num = a => +String(a).slice(1);
   const baseCur = R.curToc, baseGoto = R.gotoToc, baseFit = R.fitVertical;
   const lastBlock = () => (idx >= 0 && turns[idx] ? turns[idx][2] : -1);
@@ -1976,7 +2398,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     if (m === R.mode) return;
     const wasRead = R.mode === 'read';
     const keepEl = wasRead ? R.firstVisible() : null;
-    pause(); clearTimeout(tWrite); clearTimeout(tOut);
+    pause(); clearTimeout(tWrite); clearTimeout(tOut); clearBound(); completeFigs();
     R.mode = m;
     const dlg = m === 'dlg';
     rd.classList.toggle('mode-dlg', dlg);
@@ -1998,7 +2420,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
         await ready;
         if (R.dead || R.mode !== 'dlg') return;
         fs.sync();
-        mount(start, start < 0 ? 'write' : 'fade');
+        mount(start, start < 0 ? 'write' : 'land'); // resume: same landing rule as the TOC
         if (start < 0 && !started) { clearTimeout(tHint); tHint = setTimeout(() => stage.classList.add('show-hint'), 2600); }
         stage.focus({ preventScroll: true });
         R.fitVertical();
@@ -2023,12 +2445,22 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   // state for tests / debugging
   R.dlg = { next, prev, play, pause, restart, goto: R.dlgGoto, finish,
     get figure() { return idx < 0 ? FIG_NONE : (figureMap[idx] || FIG_NONE); }, detectSpeaker, figures: () => figureMap.slice(),
+    get fenOpen() { return isFenOpen(idx); }, shouldDrawFigs,
+    get figWriting() { return !!(spkEl && spkEl.classList.contains('is-writing')); },
+    get figDrawing() { return figDrawing; }, resetFigSession,
+    get figDrawn() { return !!(spkEl && spkEl.classList.contains('is-drawn')); },
     show: i => { pause(); mount(i, 'instant'); },
     open: (i, how) => { pause(); mount(i, how || 'fade'); },
     get shown() { return idx + 1; }, get idx() { return idx; }, get total() { return N; }, get playing() { return playing; }, get phase() { return phase; },
     get speed() { return SPEEDS[speedI].t; }, holdMs, writeMs: () => { const e = cur(); return e ? writeMs(e) : 0; },
     scrubTo: i => { pause(); jumpScrub(i); }, revealScrub,
     sideNav, get turns() { return turns; }, paginate: () => paginateToFit(idx),
+    // final design (storyboard v4.1) helpers for tests / tools
+    holdMsFor: () => holdMs(), fenNo: i => fenNo(i == null ? idx : i), get quiet() { return isQuietPage(idx); },
+    quietPages: () => turns.map((_, i) => i).filter(isQuietPage),
+    quietKeys: () => Object.entries(QUIET_KEYS).flatMap(([fen, keys]) => keys.map(key => ({ fen: +fen, key,
+      pages: turns.map((t, i) => i).filter(i => fenNo(i) === +fen && isQuietPage(i) && (() => { const p = hanOnly(turns[i][1]); return p.includes(key) || (p.length >= 4 && key.includes(p)) || overlapLen(p, key) >= 6; })()) }))),
+    get iconFen() { return iconFen; },
     lotus: {
       get has() { return hasLotus; },
       done: () => [...lotusState.done].sort((a, b) => a - b),
