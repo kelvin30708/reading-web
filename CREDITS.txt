@@ -136,3 +136,12 @@ texts/qixin-zh.js  — 大乘起信論 (馬鳴菩薩造，梁 真諦譯, T1666 /
   into readable passages (narration, no speaker name-seal). The intro card already names 馬鳴菩薩造.
 
 v16 font note: a true Wang Xizhi 行書 font (e.g. 方正王羲之行書) is proprietary and cannot be embedded or converted to webfont without a written license, so it is NOT included. The calligraphy mode continues to use the OFL-licensed MasaFont 正風毛筆 subset (1261 glyphs, extended for 藥師經 and 大乘起信論).
+
+v32 books (your own PDF / EPUB / TXT / HTML / DOCX, parsed in your browser only):
+  vendor/jszip/       JSZip 3.10.2 — MIT (or GPLv3), https://stuk.github.io/jszip/ (vendor/jszip/LICENSE.markdown).
+                      Used to open EPUB and DOCX files (DOCX is read directly from its XML; no extra library).
+  vendor/ocr/         tesseract.js 5.1.1 and tesseract.js-core 5.1.1 (LSTM WebAssembly builds) — Apache-2.0,
+                      https://github.com/naptha/tesseract.js (vendor/ocr/LICENSE-tesseract.js.md, core/LICENSE-tesseract-core).
+  vendor/ocr/lang/    Tesseract trained data eng and chi_tra (tessdata 4.0.0 best_int, via @tesseract.js-data) — Apache-2.0,
+                      https://github.com/tesseract-ocr/tessdata_best. Loaded only when a scanned PDF needs OCR.
+  vendor/pdfjs/       (already shipped) pdf.js — Apache-2.0; now also used to extract text and pictures from PDFs.

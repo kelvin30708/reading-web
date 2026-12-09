@@ -65,6 +65,20 @@ const FEN_REDRAW_DISCIPLE = [14, 32];
 // 分五: 佛 becomes line-only (wash fades 1.2s from 0.35s; returns over 900ms at 分六).
 const FEN_LINE_ONLY = [5];
 const ICON_EASE = 'cubic-bezier(0.22,0.12,0.16,1)';
+// rw-v31 prototype (分六 only, UI/UX spec 2026-12-03): the 分's icon floats in thin relief above 佛's own left hand (screen right)
+// and, inside the 900ms dissolve that enters the key sentence, unfolds upward into a card holding that sentence.
+// Anchor in img/speakers/buddha.png (834×1101): thumb tip (707,659), palm (720,688): icon centred at x 720, bottom 10px above y 659.
+const PALM_FENS = { 6: '法尚應捨何況非法' };
+const PALM_ANCHOR = { x: 720 / 834, thumbY: 659 / 1101, gapPx: 10 };
+// Kelvin asked for "slowly rotating": a sway, never a full turn. Widen yawDeg / change periodMs here to offer a larger range.
+// yawMode: 'sway' (default: ±yawDeg back and forth, periodMs) or 'full' (a slow 360° turn, fullPeriodMs). Kelvin has not chosen yet.
+const PALM_SWAY = { yawMode: 'sway', yawDeg: 20, pitchDeg: 6, periodMs: 9000, fullPeriodMs: 12000 };
+const palmYawMode = () => (window.RW_PALM_YAW_MODE === 'full' || window.RW_PALM_YAW_MODE === 'sway') ? window.RW_PALM_YAW_MODE : PALM_SWAY.yawMode; // window override: demo videos only
+// Thin relief: 3 back copies (#f0e7d5 at .12/.18/.24) + the front copy at .50, translateZ step by icon size, perspective 600px.
+const PALM_RELIEF = { back: [0.12, 0.18, 0.24], front: 0.5, perspective: 600, dz: s => s <= 63 ? 0.6 : s >= 96 ? 1.0 : 0.8 };
+const PALM_CARD = { settleMs: 400, unfoldMs: 700, iconFadeMs: 600, reducedFadeMs: 1200, w: 80 / 72, h: 112 / 72, font: 22 / 72 };
+// 分 whose icon→card unfold already played this session (revisits / scrubs / TOC jumps show the card static).
+const PALM_PLAYED = new Set();
 // 寧靜 passages (storyboard §4.2): a page is quiet when it holds (part of) one of these sentences, in that 分 only.
 const QUIET_KEYS = {
   1: ['飯食訖收衣鉢洗足已敷座而坐'], 4: ['菩薩應如是布施不住於相'], 5: ['凡所有相皆是虛妄若見諸相非相則見如來'],
@@ -632,7 +646,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
   const btn = a => $(`[data-a="${a}"]`, stage);
 
   // ---------- state ----------
-  let idx = -1, phase = 'idle', playing = false, tWrite = 0, tHold = 0, tOut = 0, tPeek = 0, tHint = 0, tFinale = 0, tLotusTip = 0, tLotusLong = 0, tScrub = 0, tFig = 0, tBound = [], figDrawing = false, figHoldAt = 0, pendingNext = null, started = false, tLit = 0, litHold = false, iconEl = null, iconFen = 0, tIcon = [];
+  let idx = -1, phase = 'idle', playing = false, tWrite = 0, tHold = 0, tOut = 0, tPeek = 0, tHint = 0, tFinale = 0, tLotusTip = 0, tLotusLong = 0, tScrub = 0, tFig = 0, tBound = [], figDrawing = false, figHoldAt = 0, pendingNext = null, started = false, tLit = 0, litHold = false, iconEl = null, iconFen = 0, tIcon = [], palmEl = null, palmFen = 0, tPalm = [];
   let speedI = SPEEDS.findIndex(s => s.k === st.dlgSpeed); if (speedI < 0) speedI = 1;
   const cur = () => field.firstElementChild;
   const lenOf = i => (i < 0 ? introLines.join('').length : turns[i][1].replace(/\n/g, '').length);
@@ -1777,7 +1791,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     if (quiet) el.dataset.quiet = '1';
     field.appendChild(el);
     fit(el);
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (!R.dead && R.mode === 'dlg' && cur() === el) { fit(el); placeIcon(); yieldFaces(); } }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!R.dead && R.mode === 'dlg' && cur() === el) { fit(el); placeIcon(); yieldFaces(); if (palmEl) syncPalmLayout(); } }));
     el.style.setProperty('--step', stepMs() + 'ms');
     if (how === 'write' && !reduced()) {
       el.classList.add('writing'); phase = 'writing';
@@ -1813,6 +1827,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     syncFigAnim(how, el, figMode, discDelay);
     markFigsSeen();
     const iconDraw = syncIcon(no, play, how);
+    syncPalm(i, how);
     yieldFaces();
     if (opening) FIG_PLAYED.add(fenKey(i));
     if (play) {
@@ -1849,7 +1864,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
 
   // ---------- per-分 opening icon (hairline, under 佛, left) ----------
   const clearIconTimers = () => { tIcon.forEach(clearTimeout); tIcon = []; };
-  function removeIcon() { clearIconTimers(); if (iconEl) iconEl.remove(); iconEl = null; iconFen = 0; }
+  function removeIcon() { clearIconTimers(); if (iconEl) iconEl.remove(); iconEl = null; iconFen = 0; removePalm(); }
   function buildIcon(no) {
     const spec = FEN_ICONS[no];
     const NS = 'http://www.w3.org/2000/svg';
@@ -2024,6 +2039,191 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     tIcon.push(setTimeout(() => { if (iconEl === svg) svg.classList.remove('is-drawing'); }, FEN_ICON_SPEC.restDelayMs));
   }
 
+  // ---------- rw-v31: icon in relief above 佛's left hand → card (分六 prototype) ----------
+  const palmKeyOf = no => R.id + '|palm|' + no;
+  const clearPalmTimers = () => { tPalm.forEach(clearTimeout); tPalm = []; };
+  function removePalm() { clearPalmTimers(); if (palmEl) palmEl.remove(); palmEl = null; palmFen = 0; if (iconEl) iconEl.classList.remove('is-palm'); }
+  // The key page: the page of this 分 that holds the end of the key sentence (the 寧靜 page that completes it).
+  function palmKeyPage(no) {
+    const key = PALM_FENS[no]; if (!key) return -1;
+    const f = turns.map((_, i) => i).filter(i => fenNo(i) === no);
+    let joined = '', hit = -1;
+    for (const i of f) { joined += hanOnly(turns[i][1]); if (hit < 0 && joined.includes(key)) hit = i; }
+    return hit;
+  }
+  const palmSize = () => {
+    const sr = spkEl.getBoundingClientRect();
+    if (sr.width > sr.height && sr.height <= 500) return 48;
+    return Math.round(Math.max(63, Math.min(96, sr.width * 0.175)));
+  };
+  function buildPalm(no, key) {
+    const spec = FEN_ICONS[no], NS = 'http://www.w3.org/2000/svg';
+    const root = document.createElement('div');
+    root.className = 'ink-palm'; root.setAttribute('aria-hidden', 'true'); root.dataset.fen = String(no);
+    const sway = spec.mode !== 'filled-dot'; // 分29's dot: relief only, no sway
+    root.innerHTML = `<div class="palm-relief"><div class="palm-pitch${sway ? ' is-sway' : ''}"><div class="palm-yaw${sway ? ' is-sway' : ''}"></div></div></div><div class="palm-card"><p class="palm-card-text"></p></div>`;
+    const yaw = root.querySelector('.palm-yaw');
+    const layers = [...PALM_RELIEF.back.map((o, k) => ({ o, z: -(PALM_RELIEF.back.length - k) })), { o: PALM_RELIEF.front, z: 0, front: true }];
+    for (const L of layers) {
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'palm-l' + (L.front ? ' is-front' : ''));
+      svg.setAttribute('viewBox', '0 0 72 72'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', FEN_ICON_SPEC.color);
+      svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+      svg.style.setProperty('--z', String(L.z)); svg.style.opacity = String(L.o);
+      if (spec.defs) svg.innerHTML = `<defs>${spec.defs}</defs>`;
+      for (const st of spec.strokes) {
+        if (st.k !== 'dash' && st.id !== 'dot') continue; // ghost strokes (opening only) are not part of the settled icon
+        const path = document.createElementNS(NS, 'path');
+        path.setAttribute('d', st.d);
+        if (st.fill) path.setAttribute('fill', st.fill);
+        if (st['fill-opacity']) path.setAttribute('fill-opacity', st['fill-opacity']);
+        if (st.stroke) path.setAttribute('stroke', st.stroke);
+        svg.appendChild(path);
+      }
+      yaw.appendChild(svg);
+    }
+    // the card: the key sentence, vertical, upright, no punctuation; a long sentence goes in 2 columns (right column first)
+    const g = [...hanOnly(key)], half = g.length > 5 ? Math.ceil(g.length / 2) : g.length;
+    const cols = half < g.length ? [g.slice(0, half).join(''), g.slice(half).join('')] : [g.join('')];
+    root.querySelector('.palm-card-text').innerHTML = cols.map(c => `<span class="palm-col">${c}</span>`).join('');
+    root.style.setProperty('--sway-yaw', PALM_SWAY.yawDeg + 'deg');
+    root.style.setProperty('--sway-pitch', PALM_SWAY.pitchDeg + 'deg');
+    root.style.setProperty('--sway-period', PALM_SWAY.periodMs + 'ms');
+    root.style.setProperty('--full-period', PALM_SWAY.fullPeriodMs + 'ms');
+    root.dataset.yaw = palmYawMode();
+    root.style.setProperty('--palm-persp', PALM_RELIEF.perspective + 'px');
+    return root;
+  }
+  // Boxes in viewport px: icon box (centred on the palm, bottom 10px above the thumb tip) and the card box (same bottom).
+  function palmBoxes() {
+    const bud = spkEl.querySelector('.ink-fig[data-fig="buddha"]').getBoundingClientRect();
+    const S = palmSize();
+    const cx = bud.left + bud.width * PALM_ANCHOR.x, bottom = bud.top + bud.height * PALM_ANCHOR.thumbY - PALM_ANCHOR.gapPx;
+    const cw = Math.round(S * PALM_CARD.w), ch = Math.round(S * PALM_CARD.h);
+    return { S, cw, ch, icon: { left: cx - S / 2, right: cx + S / 2, top: bottom - S, bottom }, card: { left: cx - cw / 2, right: cx + cw / 2, top: bottom - ch, bottom } };
+  }
+  function syncPalmLayout() { placePalm(); }
+  function placePalm() {
+    if (!palmEl || !spkEl) return;
+    const sr = spkEl.getBoundingClientRect(), b = palmBoxes();
+    palmEl.style.left = (b.icon.left - sr.left) + 'px'; palmEl.style.top = (b.icon.top - sr.top) + 'px';
+    palmEl.style.setProperty('--icon', b.S + 'px');
+    palmEl.style.setProperty('--dz', PALM_RELIEF.dz(b.S) + 'px');
+    palmEl.style.setProperty('--card-w', b.cw + 'px'); palmEl.style.setProperty('--card-h', b.ch + 'px');
+    palmEl.style.setProperty('--card-fs', Math.round(b.S * PALM_CARD.font) + 'px');
+    palmEl.querySelectorAll('.palm-l').forEach(svg => svg.setAttribute('stroke-width', String(Math.max(FEN_ICON_SPEC.strokeWidthUser, FEN_ICON_SPEC.minPx / (b.S / 72)))));
+  }
+  // Does a box cross calligraphy (glyph rects), the 佛 face, the lotus, the 箋匣 button or a disciple's seat?
+  const boxHit = (a, r, pad = 2) => r.width && r.right > a.left - pad && r.left < a.right + pad && r.bottom > a.top - pad && r.top < a.bottom + pad;
+  function palmBlocked(box, glyphs) {
+    if (glyphs.some(r => boxHit(box, r))) return 'text';
+    const bud = spkEl.querySelector('.ink-fig[data-fig="buddha"]').getBoundingClientRect();
+    const face = { left: bud.left + bud.width * 0.30, right: bud.left + bud.width * 0.62, top: bud.top, bottom: bud.top + bud.height * 0.27, width: 1 };
+    if (boxHit(box, face, 0)) return 'face';
+    for (const sel of ['.ink-lotus', '.jian-fab']) { const e = stage.querySelector(sel); if (e && !e.hidden && boxHit(box, e.getBoundingClientRect(), 4)) return sel; }
+    const dis = spkEl.querySelector('.ink-fig.is-in:not([data-fig="buddha"])');
+    if (dis) { const r = dis.getBoundingClientRect(); if (boxHit(box, { left: r.left, right: r.right, top: r.top + r.height * 0.55, bottom: r.bottom, width: 1 }, 0)) return 'seat'; }
+    return '';
+  }
+  const glyphRects = el => el ? [...el.querySelectorAll('.ch')].map(g => g.getBoundingClientRect()).filter(r => r.width) : [];
+  // Lay page i out off-screen (same field box, hidden) to learn where its glyphs will sit, before it mounts.
+  function glyphRectsOf(i) {
+    try {
+      const probe = field.cloneNode(false);
+      probe.removeAttribute('id'); probe.setAttribute('aria-hidden', 'true');
+      probe.style.visibility = 'hidden'; probe.style.pointerEvents = 'none';
+      field.parentNode.insertBefore(probe, field.nextSibling);
+      const el = build(i); el.classList.add('done', 'instant'); probe.appendChild(el);
+      let rects = [];
+      try { fit(el); rects = glyphRects(el); } finally { probe.remove(); }
+      return rects;
+    } catch (_) { return null; }
+  }
+  // state: 'off' (normal icon bottom-left at .22) | 'icon' (relief icon on the palm, swaying) | 'card' (card sits on the palm)
+  function setPalmState(st) {
+    if (!palmEl) return;
+    palmEl.dataset.state = st;
+    if (iconEl) iconEl.classList.toggle('is-palm', st !== 'off');
+  }
+  function freezeSway() {
+    for (const n of palmEl.querySelectorAll('.palm-pitch, .palm-yaw')) {
+      const m = getComputedStyle(n).transform;
+      n.style.transform = m === 'none' ? '' : m;
+      n.classList.remove('is-sway');
+    }
+  }
+  function startUnfold() {
+    if (!palmEl) return;
+    PALM_PLAYED.add(palmKeyOf(palmFen));
+    clearPalmTimers();
+    const p = palmEl;
+    p.dataset.unfolding = '1';
+    if (p.dataset.state === 'off') { p.classList.add('is-snap-in'); }
+    setPalmState('icon');
+    freezeSway();
+    void p.offsetWidth;
+    p.classList.add('is-settle'); // 0–400ms: sway → 0°
+    for (const n of p.querySelectorAll('.palm-pitch, .palm-yaw')) n.style.transform = 'none';
+    tPalm.push(setTimeout(() => { if (palmEl === p) { p.classList.add('is-unfold'); setPalmState('card'); } }, PALM_CARD.settleMs));
+    tPalm.push(setTimeout(() => { if (palmEl === p) { p.dataset.unfolding = ''; p.classList.remove('is-snap-in'); } }, PALM_CARD.settleMs + PALM_CARD.unfoldMs + 40));
+  }
+  function showCardStatic(fade) {
+    if (!palmEl) return;
+    clearPalmTimers();
+    const p = palmEl;
+    p.dataset.unfolding = '';
+    p.classList.remove('is-settle', 'is-snap-in');
+    freezeSway();
+    for (const n of p.querySelectorAll('.palm-pitch, .palm-yaw')) n.style.transform = 'none';
+    p.classList.add(fade ? 'is-card-fade' : 'is-card-snap', 'is-unfold');
+    setPalmState('card');
+    void p.offsetWidth;
+    p.classList.add('is-card-shown');
+  }
+  function resetCard() {
+    if (!palmEl) return;
+    clearPalmTimers();
+    palmEl.dataset.unfolding = '';
+    palmEl.classList.remove('is-settle', 'is-unfold', 'is-card-fade', 'is-card-snap', 'is-card-shown', 'is-snap-in');
+    for (const n of palmEl.querySelectorAll('.palm-pitch, .palm-yaw')) { n.style.transform = ''; n.classList.toggle('is-sway', FEN_ICONS[palmFen]?.mode !== 'filled-dot'); }
+  }
+  // Called from mount: the stage state for page i.
+  function syncPalm(i, how) {
+    const no = i >= 0 ? fenNo(i) : 0, key = PALM_FENS[no];
+    if (!key || !spkEl || !FEN_ICONS[no] || !iconEl || !spkEl.querySelector('.ink-fig[data-fig="buddha"].is-in') || turns[i][0] === 't') { removePalm(); return; }
+    if (!palmEl || palmFen !== no) { removePalm(); palmEl = buildPalm(no, key); palmFen = no; spkEl.appendChild(palmEl); }
+    placePalm();
+    const b = palmBoxes(), gl = glyphRects(cur());
+    if (i === palmKeyPage(no)) {
+      const why = palmBlocked(b.card, gl) || palmBlocked(b.icon, gl);
+      palmEl.dataset.blocked = why;
+      if (why) { resetCard(); setPalmState('off'); return; }
+      if (palmEl.dataset.unfolding === '1') return; // the unfold started in the dissolve; let it finish
+      if (palmEl.classList.contains('is-card-shown') || palmEl.dataset.state === 'card') return;
+      if (how === 'write' && !reduced() && !PALM_PLAYED.has(palmKeyOf(no))) { startUnfold(); return; }
+      showCardStatic(reduced());
+      return;
+    }
+    resetCard();
+    const why = palmBlocked(b.icon, gl);
+    palmEl.dataset.blocked = why;
+    setPalmState(why ? 'off' : 'icon');
+  }
+  // Called from dissolveThen: leaving page idx for nextI. The unfold plays inside the dissolve that enters the key sentence.
+  function palmOnLeave(nextI) {
+    if (!palmEl || nextI == null || reduced()) return;
+    if (fenNo(nextI) !== palmFen || nextI !== palmKeyPage(palmFen) || PALM_PLAYED.has(palmKeyOf(palmFen))) {
+      if (fenNo(nextI) !== palmFen && palmEl) palmEl.classList.add('is-leaving');
+      return;
+    }
+    const gl = glyphRectsOf(nextI); if (!gl) return;
+    const b = palmBoxes();
+    const why = palmBlocked(b.card, gl) || palmBlocked(b.icon, gl);
+    palmEl.dataset.blocked = why;
+    if (why) return;
+    startUnfold();
+  }
+
   // Strokes are scheduled on the fixed figure clock (see FIG_DRAW), eased as one figure.
   // ms=0 parks every figure (finished, nothing running).
   function armFigStrokes(root, draw, disDelay) {
@@ -2134,6 +2334,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     const run = () => { clearBound(); const f = pendingNext; pendingNext = null; f && f(); };
     const seq = boundary && spkEl && !reduced() && !!spkEl.querySelector('.ink-fig.is-in');
     if (boundary && iconEl) iconEl.classList.add('is-leaving');
+    if (boundary && palmEl) palmEl.classList.add('is-leaving');
     if (seq && boundary === 'stay') {
       spkEl.classList.add('is-dim');
       spkEl.querySelectorAll('.ink-fig.is-on').forEach(f => f.classList.remove('is-on'));
@@ -2165,6 +2366,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
       spkEl.classList.add('is-quiet'); stage.classList.add('is-quiet');
       spkEl.querySelectorAll('.ink-fig.is-on').forEach(f => f.classList.remove('is-on'));
     }
+    palmOnLeave(nextI);
     tOut = setTimeout(run, reduced() ? 260 : ((el.dataset.k === 't' || toQuiet) ? TITLE_OUT_MS : 720));
   }
   function next() {
@@ -2180,7 +2382,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     const t = Math.max(-1, (phase === 'out' ? idx : idx) - 1);
     mount(t, 'fade');
   }
-  const resetFigSession = () => { for (const k of [...FIG_PLAYED]) if (k.startsWith(R.id + '|')) FIG_PLAYED.delete(k); };
+  const resetFigSession = () => { for (const k of [...FIG_PLAYED]) if (k.startsWith(R.id + '|')) FIG_PLAYED.delete(k); for (const k of [...PALM_PLAYED]) if (k.startsWith(R.id + '|')) PALM_PLAYED.delete(k); };
   function restart() { pause(); resetFigSession(); mount(-1, 'write'); }
   function play() {
     if (idx >= N - 1 && phase !== 'out') { resetFigSession(); mount(-1, 'write'); }
@@ -2477,6 +2679,7 @@ export function setupDialogue(R, { store, $, $$, esc, announce, debounce, hideBa
     quietKeys: () => Object.entries(QUIET_KEYS).flatMap(([fen, keys]) => keys.map(key => ({ fen: +fen, key,
       pages: turns.map((t, i) => i).filter(i => fenNo(i) === +fen && isQuietPage(i) && (() => { const p = hanOnly(turns[i][1]); return p.includes(key) || (p.length >= 4 && key.includes(p)) || overlapLen(p, key) >= 6; })()) }))),
     get iconFen() { return iconFen; },
+    palm: { get el() { return palmEl; }, keyPage: no => palmKeyPage(no), boxes: () => (spkEl ? palmBoxes() : null), played: () => [...PALM_PLAYED], resetSession: () => PALM_PLAYED.clear(), SWAY: PALM_SWAY },
     lotus: {
       get has() { return hasLotus; },
       done: () => [...lotusState.done].sort((a, b) => a - b),

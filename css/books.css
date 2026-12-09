@@ -1,0 +1,47 @@
+/* Reading Web v32: your books as readable pages, word card, voice settings (js/books.js, js/tts.js) */
+.bookdoc h1{margin-bottom:.3em}
+.bookdoc .sub{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .5em;margin-bottom:1.6em;padding-bottom:1.2em}
+.bookdoc .sub .bk-tip{flex-basis:100%;color:var(--muted);font-size:var(--fs-xs);letter-spacing:.02em}
+.linkish{border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.linkish:hover{color:var(--shu)}
+.bk-ocrtag{display:inline-block;font-family:var(--font-ui);font-size:var(--fs-2xs);letter-spacing:.12em;color:var(--muted);border:1px solid var(--line-strong);border-radius:3px;padding:0 5px;line-height:1.6;vertical-align:.15em}
+.bk-ch{font-family:var(--font-zh);font-weight:400;font-size:1.25em;line-height:1.5;letter-spacing:.04em;margin:0 0 1.2em;color:var(--ink)}
+.bookdoc h3{color:var(--ink);font-size:1.08em;margin:2.2em 0 .9em;letter-spacing:.03em}
+.bookdoc[lang^=zh] h3{color:var(--shu)}
+.bookdoc p{overflow-wrap:anywhere}
+.bookdoc p.ocr{border-left:2px solid var(--line);padding-left:.8em;margin-left:-.8em}
+.bk-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 2em;font-family:var(--font-ui)}
+.bk-nav.bk-bottom{margin:3em 0 0;padding-top:1.4em;border-top:1px solid var(--line)}
+.bk-nav .bk-count{font-size:var(--fs-xs);color:var(--muted);letter-spacing:.08em}
+.bk-nav .btn[disabled]{opacity:.35;pointer-events:none}
+.bk-fig{margin:1.6em auto;text-align:center}
+.bk-fig img{max-width:100%;max-height:78vh;height:auto;border-radius:4px;border:1px solid var(--line);background:#fff}
+[data-theme=dark] .bk-fig img,[data-theme=dark] .bk-scan img{filter:brightness(.86) contrast(1.02)}
+.bookdoc>h3:first-of-type{margin-top:.4em}
+.bk-pg{display:flex;align-items:center;gap:10px;margin:2.2em 0 1.2em;color:var(--muted);font-family:var(--font-ui);font-size:var(--fs-2xs);letter-spacing:.14em}
+.bk-pg::before,.bk-pg::after{content:"";flex:1;height:1px;background:var(--line)}
+.bk-pg:first-of-type{margin-top:.6em}
+.bk-scan{margin:1em 0 2em;font-family:var(--font-ui);font-size:var(--fs-sm);color:var(--muted)}
+.bk-scan summary{cursor:pointer;min-height:var(--tap);display:flex;align-items:center}
+.bk-scan img{display:block;max-width:100%;height:auto;margin-top:.6em;border:1px solid var(--line);border-radius:4px}
+.book-prep{max-width:34em;margin:12vh auto 0;padding:0 28px;font-family:var(--font-ui)}
+.book-prep h2{font-family:var(--font-zh);font-weight:400;font-size:var(--fs-lg);margin:0 0 .8em;letter-spacing:.03em}
+.book-prep .bp-line{margin:0 0 .8em;color:var(--ink-soft)}
+.bp-bar{height:3px;border-radius:2px;background:var(--line);overflow:hidden;margin:0 0 1em}
+.bp-bar span{display:block;height:100%;width:0;background:var(--accent);transition:width .3s ease}
+.pv-btn{font-size:var(--fs-sm)}
+::highlight(rw-word){background-color:color-mix(in srgb,var(--accent) 26%,transparent);color:inherit}
+.wordpop{position:fixed;z-index:60;display:flex;align-items:center;gap:4px;padding:6px 6px 6px 14px;background:var(--paper);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow,0 6px 24px rgba(0,0,0,.18));font-family:var(--font-ui);max-width:calc(100vw - 16px)}
+.wordpop .wp-word{font-family:"Noto Serif",var(--font-read);font-weight:600;font-size:1.25rem;letter-spacing:.01em;margin-right:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+.wordpop .wp-play{color:var(--accent)}
+.wordpop .btn.small{min-height:34px;padding:0 10px}
+.tts-dlg{max-width:min(460px,calc(100vw - 24px))}
+.tts-form label{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;font-size:var(--fs-sm)}
+.tts-form label>span{color:var(--muted)}
+.tts-form fieldset{border:0;padding:0;margin:0}
+.tts-form .row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.tts-form .row .grow{flex:1;min-width:120px}
+.tts-form .field{width:100%}
+.tts-form .tts-bv{margin:-4px 0 12px}
+@media (max-width:420px){.bookdoc{padding-left:20px;padding-right:20px}.bk-nav .btn.small{padding:0 8px}}
+@media (prefers-reduced-motion:reduce){.bp-bar span{transition:none}}

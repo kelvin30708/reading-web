@@ -5,6 +5,7 @@ import { setupTapSelect } from './tapselect.js';
 import { textToc, pdfOutline, pdfDetect, renderTocList } from './toc.js';
 import { setupDialogue } from './dialogue.js';
 import { paintLinks, unpaintLinks } from './links.js';
+import { renderBookDoc, bindBookCtx, detectFmt, BOOK_ACCEPT, FMT_LABEL, stripExt, forgetBook } from './books.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -107,10 +108,13 @@ async function getPdfjs() {
   }
   return pdfjsLib;
 }
+// v32 books: your uploads (PDF, EPUB, TXT, HTML, DOCX) open as readable pages (js/books.js)
+const bookCtx = { store, files, getPdfjs, toast: (m, a, k) => toast(m, a, k), debounce, openCardDialog: o => openCardDialog(o), docId: () => reader?.id };
+bindBookCtx(bookCtx);
 function docInfo(id) {
   const m = META.find(d => d.id === id); if (m) return m;
   const u = store.data.uploads.find(d => d.id === id);
-  if (u) return { id, kind: 'pdf', lang: 'en', title: u.name.replace(/\.pdf$/i, ''), short: u.name.replace(/\.pdf$/i, ''), subtitle: `${t('uploaded', { date: fmtDate(u.added) })} · ${fmtSize(u.size)}`, userFile: true, group: 'user', file: u };
+  if (u) return { id, kind: 'pdf', fmt: u.fmt || 'pdf', lang: 'en', title: stripExt(u.name), short: stripExt(u.name), subtitle: `${t('uploaded', { date: fmtDate(u.added) })} · ${fmtSize(u.size)}`, userFile: true, group: 'user', file: u };
   return null;
 }
 
@@ -302,7 +306,7 @@ function renderLibrary() {
     </article>`;
   }).join('');
   const ups = store.data.uploads.map(u => `<article class="card cover-user">
-      <span class="tag">${t('tagYourPdf')}</span><h2>${esc(u.name.replace(/\.pdf$/i, ''))}</h2>
+      <span class="tag">${(u.fmt || 'pdf') === 'pdf' ? t('tagYourPdf') : t('tagYourBook', { fmt: FMT_LABEL[u.fmt] || u.fmt })}</span><h2>${esc(stripExt(u.name))}</h2>
       <p>${fmtSize(u.size)} · ${t('addedOn', { date: fmtDate(u.added) })}</p>
       <div class="actions"><a class="btn primary" href="#/read/${u.id}">${readLabel(u.id, t('open'))}</a><button class="btn ghost small danger" data-del="${u.id}">${t('remove')}</button><span class="stats">${statsFor(u.id)}</span></div>${progLine(u.id)}
     </article>`).join('');
@@ -332,7 +336,7 @@ function renderLibrary() {
     store.data.uploads = store.data.uploads.filter(u => u.id !== id); store.tomb(id);
     for (const h of store.data.highlights[id] || []) store.tomb(h.id);
     delete store.data.highlights[id]; store.save();
-    await files.del(id); renderLibrary();
+    await files.del(id); await forgetBook(id); renderLibrary();
   });
   const up = $('#uploadCard');
   up.onclick = () => pickFile('new');
@@ -343,7 +347,7 @@ function renderLibrary() {
   wireDataRow(view);
 }
 let uploadTarget = 'new';
-function pickFile(target) { uploadTarget = target; $('#fileInput').value = ''; $('#fileInput').click(); }
+function pickFile(target) { uploadTarget = target; const fi = $('#fileInput'); fi.accept = target === 'peak' ? 'application/pdf,.pdf' : BOOK_ACCEPT; fi.value = ''; fi.click(); }
 $('#fileInput').onchange = e => { const f = e.target.files[0]; if (f) saveUpload(f, uploadTarget); };
 $('#importInput').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -374,7 +378,9 @@ $('#restoreMerge').onclick = () => $('#restoreDlg').close('merge');
 $('#restoreReplace').onclick = () => $('#restoreDlg').close('replace');
 $('#restoreCancel').onclick = () => $('#restoreDlg').close('cancel');
 export async function saveUpload(file, target) {
-  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { toast(t('choosePdf')); return; }
+  const fmt = detectFmt(file);
+  if (target === 'peak' && fmt !== 'pdf') { toast(t('choosePdf')); return; }
+  if (!fmt || fmt === 'kindle') { toast(t(fmt === 'kindle' ? 'kindleNo' : 'chooseBook'), null, true); return; }
   const existing = target !== 'new' && target !== 'peak' && store.data.uploads.find(u => u.id === target);
   const id = target === 'peak' ? 'peak' : existing ? existing.id : 'up-' + uid();
   const old = id === 'peak' ? store.data.peakFile : existing;
@@ -383,7 +389,8 @@ export async function saveUpload(file, target) {
   const n = store.hls(id).length;
   if (old && old.size && old.size !== file.size && n) msg = t('reattachedSize', { size: fmtSize(old.size) });
   else if (old && n) msg = t('reattachedHl', { n, s: sOne(n) });
-  const meta = { id, name: file.name, size: file.size, added: old?.added || Date.now() };
+  const meta = { id, name: file.name, size: file.size, fmt, added: old?.added || Date.now() };
+  await forgetBook(id); // a replaced file is parsed again on open
   if (id === 'peak') store.data.peakFile = meta; else if (existing) Object.assign(existing, meta); else store.data.uploads.push(meta);
   store.save(); toast(msg, null, true);
   if (location.hash === '#/read/' + id) route(); else location.hash = '#/read/' + id; // re-attach from the open reader
@@ -397,6 +404,9 @@ async function openReader(id) {
   const closed = innerWidth < 860 ? true : (store.data.settings.panelClosed ?? false);
   store.data.settings.lastDoc = id; store.save();
   const zh = info.kind === 'text' && info.lang.startsWith('zh');
+  // v32: uploads and PDFs read as extracted pages ('book'); a PDF can switch back to its original pages
+  const isPdfFile = info.kind === 'pdf' && (info.fmt || 'pdf') === 'pdf';
+  const kind = info.kind === 'pdf' && (!isPdfFile || store.data.settings.pdfView?.[id] !== 'page') ? 'book' : info.kind;
   const L = { notes: t('notes'), exp: t('export'), rev: t('review'), ph: t('addANote'), head: t('notesHead'), filter: t('filter') };
   document.title = `${info.short} · ${t('brand')}`;
   const barCollapsed = !!store.data.settings.barCollapsed;
@@ -412,6 +422,7 @@ async function openReader(id) {
         <div class="seg only-zh" id="vertSeg" role="group" aria-label="${t('direction')}"><button type="button" data-v="1" aria-pressed="true" title="${t('vertical')}" aria-label="${t('vertical')}">${t('vertShort')}</button><button type="button" data-v="0" aria-pressed="false" title="${t('horizontal')}" aria-label="${t('horizontal')}">${t('horizShort')}</button></div>
         <div class="land-tools only-land"><button class="btn small ghost" id="landAa" aria-label="${t('sizeAndTheme')}" aria-expanded="false">Aa</button>
           <div class="land-pop" id="landPop" role="group" aria-label="${t('sizeAndTheme')}"><button class="icon-btn" data-size="-1" aria-label="${t('smallerText')}">A−</button><button class="icon-btn" data-size="1" aria-label="${t('largerText')}">A+</button><button class="icon-btn" data-theme aria-label="${t('toggleTheme')}">◐</button></div></div>
+        ${isPdfFile ? `<button type="button" class="btn small ghost pv-btn" id="pdfViewBtn" aria-pressed="${kind === 'pdf'}" title="${kind === 'book' ? t('pdfViewPagesTitle') : t('pdfViewTextTitle')}">${kind === 'book' ? t('pdfViewPages') : t('pdfViewText')}</button>` : ''}
         <button class="btn small" id="panelBtn" aria-controls="panel" aria-expanded="${!closed}">${L.notes} <span id="hlCount"></span></button>
         <div class="rb-tab"><button type="button" class="rb-dot" id="rbDot" aria-expanded="false" aria-label="${t('showReaderTools')}" title="${t('showReaderTools')}"></button>${info.dialogue ? `<button type="button" class="rb-notes" id="tabMode" aria-pressed="false" aria-label="${t('switchToDialogue')}" title="${t('switchToDialogue')}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.2h8.6a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1-1.4 1.4H7.4L4.6 12.6V10.2H3a1.4 1.4 0 0 1-1.4-1.4V5.6A1.4 1.4 0 0 1 3 4.2z M14 7.4h1a1.4 1.4 0 0 1 1.4 1.4V12a1.4 1.4 0 0 1-1.4 1.4h-.4v1.9l-2.4-1.9H9.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg></button>` : ''}${info.kind === 'text' ? `<button type="button" class="rb-notes ts-btn" id="tabTapSel" aria-pressed="${tapOn}" aria-label="${t('tapSelect')}" title="${t('tapSelect')}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v12M6.5 3h5M6.5 15h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="3" r="1.9" fill="currentColor"/><circle cx="9" cy="15" r="1.9" fill="currentColor"/></svg></button>` : ''}<button type="button" class="rb-notes" id="tabNotes" aria-controls="panel" aria-label="${t('notes')}" title="${t('notes')}">✎</button><button type="button" class="fs-btn" id="fsBtn" ${canFullscreen() ? '' : 'hidden '}aria-pressed="false" aria-label="${t('fullscreen')}" title="${t('fullscreen')}">${fsIcon(false)}</button><button type="button" class="rb-toggle" id="barToggle" aria-controls="rbar" aria-expanded="${!barCollapsed}" aria-label="${barCollapsed ? t('showBars') : t('hideBars')}" title="${barCollapsed ? t('showBars') : t('hideBars')}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9 L7 5 L11 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
         <div class="progress" id="prog"></div></div>
@@ -439,7 +450,8 @@ async function openReader(id) {
       <div class="hl-list" id="hlList"></div></div>
     </aside>
     <div class="sheet-scrim" id="sheetScrim" aria-hidden="true"></div></div>`;
-  const R = { id, info, kind: info.kind, root: $('#docRoot'), hidden: new Set(), cleanup: [], L };
+  const R = { id, info, kind, root: $('#docRoot'), hidden: new Set(), cleanup: [], L };
+  $('#pdfViewBtn')?.addEventListener('click', () => { const s = store.data.settings; (s.pdfView ||= {})[id] = kind === 'book' ? 'page' : 'book'; store.save(); route(); });
   reader = R;
   R.destroy = () => { R.dead = true; R.cleanup.forEach(f => f()); $$('#fontUp').forEach(b => { b.removeAttribute('aria-disabled'); b.title = t('largerText'); }); };
   R.hls = () => store.hls(id);
@@ -624,6 +636,7 @@ async function openReader(id) {
   $('#noteChip').onclick = e => { R.onlyNotes = !R.onlyNotes; e.currentTarget.setAttribute('aria-pressed', String(R.onlyNotes)); renderPanel(); };
   $$('#filters [data-f]').forEach(b => b.onclick = () => { const c = b.dataset.f; R.hidden.has(c) ? R.hidden.delete(c) : R.hidden.add(c); b.classList.toggle('off'); b.setAttribute('aria-pressed', String(!R.hidden.has(c))); renderPanel(); });
   const onScroll = () => {
+    if (R.kind === 'book') return; // books keep their own chapter + scroll place (js/books.js)
     const max = document.documentElement.scrollHeight - innerHeight; const p = max > 0 ? scrollY / max : 0;
     $('#prog').style.width = (p * 100).toFixed(1) + '%';
     savePos(p);
@@ -632,7 +645,9 @@ async function openReader(id) {
   addEventListener('scroll', onScroll, { passive: true }); R.cleanup.push(() => removeEventListener('scroll', onScroll));
 
   try {
-    if (info.kind === 'text') await renderTextDoc(R); else await renderPdfDoc(R);
+    if (info.kind === 'text') await renderTextDoc(R);
+    else if (R.kind === 'book') { if (!(await renderBookDoc(R, bookCtx)) && !R.dead) { R.kind = 'pdf'; await renderPdfDoc(R); } } // no stored file: the re-attach card
+    else await renderPdfDoc(R);
   } catch (e) { console.error(e); R.root.innerHTML = `<div class="pdf-empty"><p>Could not open this document: ${esc(e.message)}</p></div>`; }
   if (R.dead) return;
   renderPanel();
@@ -1023,6 +1038,7 @@ function wireLinks(el) {
 async function jumpTo(h) {
   const R = reader; const p = h.parts[0];
   if (R.mode === 'dlg') { R.toReading(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }
+  if (R.kind === 'book' && R.showAnchor) await R.showAnchor(p.c);
   if (R.kind === 'pdf') {
     const n = +p.c.slice(1); const pg = $(`.page[data-page="${n}"]`); pg?.scrollIntoView({ block: 'center' });
     await R.renderPage(n);
@@ -1269,6 +1285,7 @@ banner.addEventListener('click', e => {
 });
 async function showParts(R, parts, cls, lid) {
   if (R.toReading && R.mode === 'dlg') { R.toReading(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }
+  if (R.kind === 'book' && R.showAnchor) await R.showAnchor(parts[0].c);
   if (R.kind === 'pdf') { const n = +parts[0].c.slice(1); $(`.page[data-page="${n}"]`)?.scrollIntoView({ block: 'center' }); await R.renderPage(n); }
   const els = $$(`.${cls}[data-lid="${lid}"]`, R.root); if (!els.length) return null;
   // smooth only for short hops; long jumps go instantly so the flash is seen
