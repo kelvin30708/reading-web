@@ -1,15 +1,11 @@
 // Reading Web service worker: offline reading + install (analysis-3 P5).
 // Bump CACHE on every release so the new files replace the old ones (old caches are deleted on activate).
-const CACHE = 'rw-v31';
+const CACHE = 'rw-v32';
 const RUNTIME = 'rw-runtime-v3';   // pdf.js cmaps / standard fonts, filled on first use
 const FONTS = 'rw-gfonts-v1';      // Google Fonts CSS + files, stale-while-revalidate
-// v32: OCR engine + traineddata (~12.7 MB) are NOT in the install; they are cached here the first time a scanned PDF is read,
-// and kept across releases (rename only when vendor/ocr changes). User books never pass through the service worker:
-// they live in IndexedDB (readingweb-files / readingweb-books) and are shown via blob: URLs.
-const LIBS = 'rw-libs-v1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/proposal.css',
-  'js/app.js', 'js/store.js', 'js/i18n.js', 'js/anchor.js', 'js/tapselect.js', 'js/toc.js', 'js/links.js', 'js/dialogue.js', 'js/proposal.js', 'js/speaker-paths.js', 'js/fen-icons.js', 'js/books.js', 'js/books-db.js', 'js/books-parse.js', 'js/tts.js', 'css/books.css', 'vendor/jszip/jszip.min.js',
+  'js/app.js', 'js/store.js', 'js/i18n.js', 'js/anchor.js', 'js/tapselect.js', 'js/toc.js', 'js/links.js', 'js/dialogue.js', 'js/proposal.js', 'js/speaker-paths.js', 'js/fen-icons.js',
   'texts/meta.js', 'texts/diamond-zh.js', 'texts/diamond-xz.js', 'texts/diamond-en.js', 'texts/medicine-zh.js', 'texts/medicine-en.js', 'texts/tara-white-praise.js', 'texts/tara-21-praises.js', 'texts/qixin-zh.js',
   'vendor/fonts/NotoSerifTC-400-sutra-subset.woff2', 'vendor/fonts/NotoSerifTC-600-sutra-subset.woff2', 'vendor/fonts/RWBrush-subset.woff2', 'vendor/fonts/NotoSerifTibetan-subset.woff2', 'vendor/fonts/KaiseiDecol-400-library-subset.woff2', 'vendor/fonts/KaiseiDecol-500-library-subset.woff2', 'vendor/fonts/CormorantGaramond-600-library-subset.woff2', 'vendor/fonts/RWBrush-ui-subset.woff2',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
@@ -25,7 +21,7 @@ self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  const keep = new Set([CACHE, RUNTIME, FONTS, LIBS]);
+  const keep = new Set([CACHE, RUNTIME, FONTS]);
   e.waitUntil((async () => {
     const keys = await caches.keys();
     // Never delete /preview/ caches (rw-preview-*); those scopes have their own workers.
@@ -72,5 +68,5 @@ self.addEventListener('fetch', e => {
   if (url.pathname.includes('/preview/')) return;
   // page loads: the cached app shell (the hash router does the rest)
   if (req.mode === 'navigate') { e.respondWith(caches.match('index.html').then(hit => hit || fetch(req)).catch(() => caches.match('index.html'))); return; }
-  e.respondWith(cacheFirst(req, url.pathname.includes('/vendor/pdfjs/') ? RUNTIME : url.pathname.includes('/vendor/ocr/') ? LIBS : CACHE));
+  e.respondWith(cacheFirst(req, url.pathname.includes('/vendor/pdfjs/') ? RUNTIME : CACHE));
 });
